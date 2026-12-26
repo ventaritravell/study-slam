@@ -1,7 +1,7 @@
 import { NO_HAND, type HandState, type SignName, type Slam } from '../hands/types';
-import { BUZZER } from '../stage/layout';
+import { BUZZER, CLICK_NEAR } from '../stage/layout';
 
-/** A key is quicker than swinging a hand, so key buzzes are stamped later. A first guess, still to be tuned. */
+/** A key or a click is quicker than swinging a hand, so these buzzes are stamped later. A first guess, still to be tuned. */
 export const KEY_DELAY_MS = 250;
 
 const SIGN_KEYS: Record<string, SignName> = {
@@ -15,7 +15,7 @@ const SHAPES: Record<SignName, number[]> = {
   one: [1, 0, 1, 1, 1], two: [1, 0, 0, 1, 1], three: [1, 0, 0, 0, 1], four: [1, 0, 0, 0, 0], thumbsUp: [0, 1, 1, 1, 1],
 };
 
-/** Mouse and keyboard in place of a hand: hold the button to grab, Space to slam, 1 to 4 and Enter for signs. */
+/** Mouse and keyboard in place of a hand: a click hits what is on the table, holding it grabs, Space slams, 1 to 4 and Enter for signs. */
 export class MouseInput {
   private x = 0.5;
   private y = 0.4;
@@ -25,15 +25,23 @@ export class MouseInput {
   private shown: { name: SignName; until: number } | null = null;
   private listeners = new AbortController();
 
-  constructor(target: EventTarget, toStage: (clientX: number, clientY: number) => { x: number; y: number }) {
+  /** `tileAt`: the number of the answer on the big screen at a point, or 0. */
+  constructor(
+    target: EventTarget, toStage: (clientX: number, clientY: number) => { x: number; y: number },
+    tileAt: (clientX: number, clientY: number) => number = () => 0,
+  ) {
     const on = <E extends Event>(type: string, handle: (e: E) => void) =>
       target.addEventListener(type, handle as EventListener, { signal: this.listeners.signal });
     const move = (e: PointerEvent) => Object.assign(this, toStage(e.clientX, e.clientY));
     on<PointerEvent>('pointermove', move);
     on<PointerEvent>('pointerdown', (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || (e.target as Element | null)?.closest?.('button, input, a')) return;
       move(e);
       this.grabbing = true;
+      const tile = tileAt(e.clientX, e.clientY);
+      if (tile) this.sign = SIGN_KEYS[`Digit${tile}`];
+      // Kept until the next picture: a quick click is over before that.
+      if (this.y > CLICK_NEAR) this.hit(this.x);
     });
     on('pointerup', () => (this.grabbing = false));
     on('pointercancel', () => (this.grabbing = false));
@@ -50,8 +58,13 @@ export class MouseInput {
         this.sign = sign;
         this.shown = { name: sign, until: performance.now() + 700 };
       }
-      else this.slam = { t: performance.now() + KEY_DELAY_MS, x: BUZZER.x, pressedAt: performance.now() };
+      else this.hit(BUZZER.x);
     });
+  }
+
+  private hit(x: number) {
+    const now = performance.now();
+    this.slam = { t: now + KEY_DELAY_MS, x, pressedAt: now };
   }
 
   /** The current state. A slam or sign is handed over once. */

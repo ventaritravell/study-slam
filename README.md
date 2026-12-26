@@ -26,8 +26,8 @@ match, each on your own computer. There is no voice in the game yet, so talk on 
 
 | | Camera | Mouse and keys |
 |---|---|---|
-| Buzz | Slam your hand down | Space |
-| Answer | Push down on a coloured button to choose, then the big red one to send | Click, or keys 1 to 4, then Space |
+| Buzz | Slam your hand down | Click the red button, or Space |
+| Answer | Push down on a coloured button to choose, then the big red one to send | Click it, or keys 1 to 4, then the red button or Space |
 | Put in order | Close your fist on a block, open it over a frame | Drag |
 | Pass a block | Bring your hands together and close the other one | |
 | Throw a block | Swing your fist and open it on the way, towards the ring, a frame or your other hand | |

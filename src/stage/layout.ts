@@ -34,7 +34,7 @@ const PUSH_UP = 0.03;
 const STILL = { move: 0.015, ms: 150 };
 const BUZZER_REACH = 0.11;
 /** A mouse that is lower than this is on the table. */
-const CLICK_NEAR = 0.6;
+export const CLICK_NEAR = 0.6;
 /** New buttons do not listen to the swing that brought them up. */
 const PAD_WAIT_MS = 400;
 
@@ -135,7 +135,7 @@ export class World {
     }
 
     if (this.pads.length) {
-      const at = this.comesDown(hand, own, closing, t);
+      const at = this.comesDown(hand, own, t);
       const pad = at && this.padUnder(at);
       if (pad) events.push({ type: 'choose', id: pad.id });
       else if (at && Math.abs(at.x - BUZZER.x) < BUZZER_REACH) events.push({ type: 'press', t });
@@ -164,9 +164,9 @@ export class World {
   }
 
   /** Where this hand presses the table right now, if it does. */
-  private comesDown(hand: HandState, own: (typeof this.hands)[number], closing: boolean, t: number): { x: number } | null {
+  private comesDown(hand: HandState, own: (typeof this.hands)[number], t: number): { x: number } | null {
     if (own.pads !== this.pads) Object.assign(own, { pads: this.pads, padsFrom: t + PAD_WAIT_MS, dips: [], pushing: null });
-    if (hand.clicks) return hand.slam ?? (closing && hand.y > CLICK_NEAR ? hand : null);
+    if (hand.clicks) return hand.slam;
     if (t < own.padsFrom) return null;
     const y = hand.knuckles ?? hand.y;
     if (hand.visible) own.dips = [...own.dips.filter((m) => t - m.t < PUSH_MS), { t, x: hand.x, y }];

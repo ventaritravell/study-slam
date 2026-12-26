@@ -155,14 +155,14 @@ describe('pressing a button on the table', () => {
     show(at(0.3, 0.4, { clicks: true }), 600);
     show(at(0.3, 0.4, { clicks: true, slam: { t, x: 0.5 } }));
     show(at(0.5, 0.82, { clicks: true }));
-    show(at(0.5, 0.82, { clicks: true, grabbing: true }), 100);
+    show(at(0.5, 0.82, { clicks: true, grabbing: true, slam: { t, x: 0.5 } }));
     expect(events.map((e) => e.type)).toEqual(['press', 'press']);
   });
-  it('a mouse has to clic: moving over a button is not enough', () => {
+  it('a mouse has to click: moving over a button is not enough', () => {
     show(at(0.29, 0.4, { clicks: true }), 600);
     show(at(0.29, 0.82, { clicks: true }), 600);
     expect(chosen()).toEqual([]);
-    show(at(0.29, 0.82, { clicks: true, grabbing: true }), 300);
+    show(at(0.29, 0.82, { clicks: true, grabbing: true, slam: { t, x: 0.29 } }));
     expect(chosen()).toEqual(['p1']);
   });
 });

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { drawFlag, flagsReady } from './flags';
 import { COLOURS, NIGHT, PAPER, answerSize, drawAnswer, poster } from './label';
+import { PX, PY, TILE, tileIn, tileLeft } from './tiles';
 
 export type Tile = { label: string; flag?: string; number: number; tone: 'plain' | 'chosen' | 'right' | 'wrong' | 'dim' };
 /** What the big screen says. `time` is the share of the time left, or null when no clock is shown. */
@@ -15,8 +16,6 @@ export type BoardView = {
 
 const WIDE = 11.4;
 const HIGH = 5.7;
-const PX = 1536;
-const PY = Math.round((PX * HIGH) / WIDE);
 const TEXT = '"Atkinson Hyperlegible Next Variable", system-ui, sans-serif';
 
 /** The big screen behind the table, with the question and its answers. */
@@ -28,6 +27,8 @@ export class Board {
   private rail: THREE.Mesh;
   private drawn = '';
   private grown = 0;
+  private face: THREE.Mesh;
+  private count = 0;
 
   constructor() {
     this.canvas.width = PX;
@@ -40,7 +41,7 @@ export class Board {
       new THREE.MeshStandardMaterial({ color: 0x43b3af, emissive: 0x43b3af, emissiveIntensity: 0.35, roughness: 0.4 }),
     );
     edge.position.z = -0.2;
-    const face = new THREE.Mesh(
+    const face = this.face = new THREE.Mesh(
       new THREE.PlaneGeometry(WIDE, HIGH), new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false }),
     );
     const strip = (colour: number) =>
@@ -56,7 +57,14 @@ export class Board {
     this.group.visible = false;
   }
 
+  /** The number of the answer this ray meets, or 0. */
+  tileOn(ray: THREE.Raycaster) {
+    const uv = this.group.visible ? ray.intersectObject(this.face)[0]?.uv : undefined;
+    return uv ? tileIn(uv.x, 1 - uv.y, this.count) : 0;
+  }
+
   show(view: BoardView | null, calm: boolean) {
+    this.count = view?.tiles.length ?? 0;
     this.grown += ((view ? 1 : 0) - this.grown) * (calm ? 1 : 0.16);
     this.group.visible = this.grown > 0.03;
     this.group.scale.set(1, Math.max(0.03, this.grown), 1); // switches on like an old television
@@ -103,12 +111,9 @@ export class Board {
     c.fillStyle = PAPER;
     fit(c, detail, 46, 650, TEXT, room);
     c.fillText(detail, middle, 334);
-    const gap = 28;
-    const w = (PX - 80 - gap * 3) / 4;
-    const x0 = (PX - tiles.length * w - (tiles.length - 1) * gap) / 2;
     // Answers side by side are equally large, so none looks more important.
-    const letters = Math.min(...tiles.map((tile) => answerSize(c, tile.label, w - 48)));
-    tiles.forEach((tile, i) => this.tile(c, tile, x0 + i * (w + gap), 446, w, PY - 446 - 40, letters));
+    const letters = Math.min(...tiles.map((tile) => answerSize(c, tile.label, TILE.w - 48)));
+    tiles.forEach((tile, i) => this.tile(c, tile, tileLeft(i, tiles.length), TILE.y, TILE.w, TILE.h, letters));
   }
 
   private tile(c: CanvasRenderingContext2D, { label, flag, number, tone }: Tile, x: number, y: number, w: number, h: number, letters: number) {

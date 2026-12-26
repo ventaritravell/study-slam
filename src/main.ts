@@ -566,7 +566,7 @@ $('#mouse').onclick = () => {
   camera?.video.remove();
   camera = null;
   letGoOfPhone();
-  mouse ??= new MouseInput(window, stage.toStage);
+  mouse ??= new MouseInput(window, stage.toStage, stage.tileAt);
   begin();
 };
 
@@ -749,7 +749,7 @@ function say({ title, detail = '', kicker = '', mood = 'plain', time = null }: L
 const STEPS: Record<WarmUpStep, Key> = { colours: 'findColours', slam: 'findRed', grab: 'grab', sign: 'sign', done: 'begin' };
 function showWarmUp() {
   const step = warm.step === 'colours' ? t('pushHow', lang) : '';
-  say({ title: t(STEPS[warm.step], lang), detail: camera ? step : t('mouseHelp', lang) });
+  say({ title: t(STEPS[warm.step], lang), detail: camera ? step : t(`mouseHelp_${warm.step}`, lang) });
 }
 
 function showMatch(now: MatchScene) {

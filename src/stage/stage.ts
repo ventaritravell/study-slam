@@ -279,6 +279,15 @@ export class Stage {
     return made;
   }
 
+  /** The number of the answer on the big screen at this point of the page, or 0. */
+  tileAt = (clientX: number, clientY: number) => {
+    const box = this.canvas.getBoundingClientRect();
+    const at = new THREE.Vector2(((clientX - box.left) / box.width) * 2 - 1, 1 - ((clientY - box.top) / box.height) * 2);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(at, this.camera);
+    return this.screen.tileOn(ray);
+  };
+
   /** Where a point on the page is on the stage, 0..1. */
   toStage = (clientX: number, clientY: number) => {
     const box = this.canvas.getBoundingClientRect();

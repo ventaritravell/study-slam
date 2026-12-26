@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
 import { KEY_DELAY_MS, MouseInput } from '../src/input/mouse';
-import { BUZZER } from '../src/stage/layout';
+import { BUZZER, World, colourPads } from '../src/stage/layout';
 
 let target: EventTarget;
 let mouse: MouseInput;
@@ -53,4 +53,60 @@ it('a key slam remembers when the key really went down', () => {
   send('keydown', { code: 'Space' });
   const { slam } = mouse.state();
   expect(slam!.t - slam!.pressedAt!).toBeCloseTo(KEY_DELAY_MS, 0);
+});
+/** What the table hears when the mouse is pressed and let go here, before the next picture. */
+const click = (clientX: number, clientY: number, props: object = {}) => {
+  send('pointerdown', { clientX, clientY, button: 0, ...props });
+  send('pointerup', { button: 0 });
+};
+it('a click on the red button hits it, even when it is quicker than a picture', () => {
+  const world = new World();
+  world.update(mouse.state(), 0, 0);
+  click(50, 82);
+  expect(world.update(mouse.state(), 0, 16)).toEqual([expect.objectContaining({ type: 'press' })]);
+  expect(world.update(mouse.state(), 0, 32)).toEqual([]);
+});
+it('a click is timed like a key', () => {
+  click(50, 82);
+  const { slam } = mouse.state();
+  expect(slam!.t - slam!.pressedAt!).toBeCloseTo(KEY_DELAY_MS, 0);
+});
+it('a quick click on each coloured button chooses it, and red sends', () => {
+  const world = new World();
+  world.pads = colourPads(4);
+  for (const pad of world.pads) {
+    click(pad.x * 100, 82);
+    expect(world.update(mouse.state(), 0, 16)).toEqual([{ type: 'choose', id: pad.id }]);
+    expect(world.update(mouse.state(), 0, 32)).toEqual([]);
+  }
+  click(50, 82);
+  expect(world.update(mouse.state(), 0, 48)).toEqual([expect.objectContaining({ type: 'press' })]);
+});
+it('a button held down chooses once', () => {
+  const world = new World();
+  world.pads = colourPads(4);
+  send('pointerdown', { clientX: world.pads[1].x * 100, clientY: 82, button: 0 });
+  expect(world.update(mouse.state(), 0, 16)).toHaveLength(1);
+  expect(world.update(mouse.state(), 0, 32)).toEqual([]);
+});
+it('a click above the table hits nothing', () => {
+  click(50, 40);
+  expect(mouse.state().slam).toBeNull();
+});
+it('a click on something of the page, such as Leave, does not reach the table behind it', () => {
+  const page = new EventTarget();
+  const over = new MouseInput(page, (x, y) => ({ x: x / 100, y: y / 100 }));
+  const e = Object.assign(new Event('pointerdown'), { clientX: 90, clientY: 90, button: 0 });
+  Object.defineProperty(e, 'target', { value: { tagName: 'BUTTON', closest: () => ({}) } });
+  page.dispatchEvent(e);
+  expect(over.state()).toMatchObject({ slam: null, grabbing: false });
+});
+it('a click on an answer on the big screen chooses it, like its number key', () => {
+  const page = new EventTarget();
+  const over = new MouseInput(page, (x, y) => ({ x: x / 100, y: y / 100 }), (x) => (x === 60 ? 3 : 0));
+  const press = (clientX: number) => page.dispatchEvent(Object.assign(new Event('pointerdown'), { clientX, clientY: 40, button: 0 }));
+  press(60);
+  expect(over.state()).toMatchObject({ slam: null, sign: { name: 'three', ms: Infinity } });
+  press(20);
+  expect(over.state().sign).toBeNull();
 });
