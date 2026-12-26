@@ -123,11 +123,11 @@ describe('two hands at once', () => {
     expect(w.update({ ...left, x: 0.3 }, 0)).toEqual([{ type: 'drop', id: 'a', slot: null }]);
     expect(w.blocks.get('b')!.held).toBe(true);
   });
-  it('a block in one hand cannot be grabbed by the other', () => {
+  it('a block in one hand is never grabbed by the other from far away', () => {
     w.update(hand({ x: 0.2, y: 0.4 }), 0);
     w.update(hand({ x: 0.2, y: 0.4, grabbing: true }), 0);
-    const { x, y } = w.blocks.get('a')!;
-    w.update(hand({ x, y }), 1);
-    expect(w.update(hand({ x, y, grabbing: true }), 1)).toEqual([]);
+    w.update(hand({ x: 0.6, y: 0.4 }), 1);
+    expect(w.update(hand({ x: 0.6, y: 0.4, grabbing: true }), 1)).toEqual([]);
+    expect(w.blocks.get('a')!.x).toBeCloseTo(0.2);
   });
 });

@@ -71,17 +71,17 @@ export class RealHand {
       this.bones.push(bone);
     });
     sharedSkin ??= skinGeometry();
-    const mesh = new THREE.SkinnedMesh(sharedSkin, this.skin);
-    mesh.add(this.bones[0]);
-    mesh.updateMatrixWorld(true);
+    const skin = new THREE.SkinnedMesh(sharedSkin, this.skin);
+    skin.add(this.bones[0]);
+    skin.updateMatrixWorld(true);
     const skeleton = new THREE.Skeleton(this.bones);
-    mesh.bind(skeleton);
-    mesh.frustumCulled = false;
+    skin.bind(skeleton);
+    skin.frustumCulled = false;
     // The drawn line around the glove: the same hand, slightly larger, seen from the inside.
     const line = new THREE.SkinnedMesh(sharedSkin, this.outline);
-    line.bind(skeleton, mesh.bindMatrix);
+    line.bind(skeleton, skin.bindMatrix);
     line.frustumCulled = false;
-    this.hand.add(mesh, line);
+    this.hand.add(skin, line);
     this.gloveParts.push(line);
 
     this.skin.onBeforeCompile = this.rolled.onBeforeCompile = (shader) => {
@@ -120,6 +120,7 @@ export class RealHand {
     this.elbow = new THREE.Mesh(new THREE.SphereGeometry(0.61, 28, 18), this.plain);
     this.group.add(this.hand, this.cuff, this.lower, this.upper, this.elbow);
     this.group.traverse((o) => (o.castShadow = o.receiveShadow = true));
+    skin.receiveShadow = false; // fingers this close together only throw ragged shadows on each other
     for (const part of this.gloveParts) part.castShadow = part.receiveShadow = false;
     this.group.visible = false;
     this.wear(DEFAULT);

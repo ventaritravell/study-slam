@@ -13,7 +13,7 @@ export const THUMB_BONES = [0.44, 0.3, 0.26];
 
 /** The way the fingers point while the hand is being sculpted: spread, so they do not melt into each other. */
 export const REST_SPREADS = [-0.3, -0.09, 0.14, 0.4];
-export const REST_THUMB = [[-0.68, 0.7, -0.2], [-0.52, 0.84, -0.14], [-0.44, 0.89, -0.1]].map((d) => new Vector3(...d).normalize());
+export const REST_THUMB = [[-0.9, 0.3, -0.32], [-0.86, 0.45, -0.25], [-0.82, 0.52, -0.22]].map((d) => new Vector3(...d).normalize());
 
 /** Bones: 0 forearm, 1 palm, 2 to 4 thumb, then three for each finger from index to little. */
 export const THUMB = 2;
@@ -72,13 +72,13 @@ function toPalm(x: number, y: number, z: number) {
 function distance(x: number, y: number, z: number) {
   const arm = melt(toCapsule(x, y, z, ARM[0]), toCapsule(x, y, z, ARM[1]), 0.25);
   const hand = melt(toPalm(x, y, z), arm, 0.16);
-  let d = melt(hand, toChain(x, y, z, THUMB_CHAIN), 0.22);
+  let d = melt(hand, toChain(x, y, z, THUMB_CHAIN), 0.12);
   // Fingers melt into the palm but never into each other.
   for (const c of FINGER_CHAINS) d = Math.min(d, melt(hand, toChain(x, y, z, c), 0.1));
   return d;
 }
 
-const LOW = [-1.45, -1.0, -0.52];
+const LOW = [-1.45, -1.0, -0.67];
 const HIGH = [1.1, 2.05, 0.42];
 
 export type HandShape = {
@@ -197,7 +197,7 @@ function boneWeights(x: number, y: number, z: number): number[] {
     w[first + 2] += on * second * third;
   };
   const nearThumb = toChain(x, y, z, THUMB_CHAIN);
-  take(THUMB_CHAIN, THUMB, [-0.02, 0.34], smooth(-0.06, 0.07, toPalm(x, y, z) - nearThumb));
+  take(THUMB_CHAIN, THUMB, [-0.02, 0.34], smooth(-0.14, 0.12, toPalm(x, y, z) - nearThumb));
   const reach = FINGER_CHAINS.map((c) => Math.exp(-Math.max(0, toChain(x, y, z, c)) / 0.02));
   const all = reach.reduce((a, b) => a + b, 0);
   const palmOnly = [...w];
