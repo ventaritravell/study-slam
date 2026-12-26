@@ -1,4 +1,5 @@
 import { NO_HAND, type HandState } from '../hands/types';
+import { STAGE_ASPECT, flightAt, launch, passes, swing, type Flight, type Moment } from './throwing';
 
 /** Everything here is 0..1 across the stage, y down, like HandState. */
 export const BUZZER = { x: 0.5, y: 0.82, halfWidth: 0.16 };
@@ -13,8 +14,12 @@ const CATCH_PICTURES = 24;
 const HIDDEN_PICTURES = 45;
 /** A held block sits this far above the fist, so both can be seen. It drops where it is seen. */
 export const HOLD_LIFT = 0.1;
-/** The stage is wider than it is tall, so sideways distances count for more. */
-export const STAGE_ASPECT = 16 / 9;
+export { STAGE_ASPECT };
+
+/** A throw this close to a place or a hand lands there; the nearest one wins. */
+const AIM = 0.42;
+/** A place that is taken has to be hit better than a free one. */
+const TAKEN = 0.15;
 
 export type StageEvent =
   | { type: 'press'; t: number; pressedAt?: number }
@@ -22,7 +27,9 @@ export type StageEvent =
   | { type: 'drop'; id: string; slot: string | null };
 
 type Spot = { x: number; y: number };
-export type Block = Spot & { home: Spot; held: boolean; slot: string | null; look: Look };
+/** `to` is a slot or a hand, or null for a throw that hits nothing. */
+type Thrown = Flight & { to: { slot: Slot } | { hand: number } | null };
+export type Block = Spot & { home: Spot; held: boolean; slot: string | null; flying: Thrown | null; look: Look };
 export type Slot = Spot & { id: string };
 /** How a block is drawn. Without a label it is a plain cube. */
 export type Look = { label?: string; number?: number; tone?: 'plain' | 'dim' | 'right' | 'wrong'; charge?: number };
@@ -33,14 +40,14 @@ export class World {
   slots: Slot[] = [{ id: 'ring', ...SLOT }];
   /** When locked, blocks cannot be picked up. */
   locked = false;
-  /** For each hand: the block it carries, how long it may still be open while catching it, and how it was last seen. */
   /** The hand that went out of sight while carrying a block that the other, open hand now keeps for it. */
   private hidden: number | null = null;
-  private hands = [0, 1].map(() => ({ carrying: null as string | null, catching: 0, last: NO_HAND }));
+  /** For each hand: the block it carries, how long it may still be open while catching it, and how it was last seen and moved. */
+  private hands = [0, 1].map(() => ({ carrying: null as string | null, catching: 0, last: NO_HAND, path: [] as Moment[] }));
 
   placeBlock(id: string, x: number, y: number, look: Look = {}) {
     this.removeBlock(id);
-    this.blocks.set(id, { x, y, home: { x, y }, held: false, slot: null, look });
+    this.blocks.set(id, { x, y, home: { x, y }, held: false, slot: null, flying: null, look });
   }
 
   removeBlock(id: string) {
@@ -57,13 +64,15 @@ export class World {
     return this.slots.map((s) => [...this.blocks].find(([, b]) => b.slot === s.id)?.[0] ?? null);
   }
 
-  /** `which`: 0 or 1, for a player's two hands. */
-  update(hand: HandState, which = 0): StageEvent[] {
+  /** `which`: 0 or 1, for a player's two hands. `t` is when this was seen, in ms; without it nothing can be thrown. */
+  update(hand: HandState, which = 0, t = NaN): StageEvent[] {
     const own = this.hands[which];
     const other = this.hands[1 - which];
     const events: StageEvent[] = [];
     const closing = hand.grabbing && !own.last.grabbing;
     own.last = hand;
+    if (!hand.visible && own.carrying === null) own.path = [];
+    if (hand.visible && !Number.isNaN(t)) own.path = [...own.path.filter((m) => t - m.t < 600), { t, x: hand.x, y: hand.y }];
 
     const id = own.carrying;
     const held = id === null ? undefined : this.blocks.get(id);
@@ -78,6 +87,8 @@ export class World {
       if (hand.visible && holding && !this.locked) return events;
       own.catching = 0;
       const slot = hand.visible && !this.locked ? this.slotAt(held) : null;
+      const near = other.last.visible && apart(hand, other.last) < PASS_RADIUS;
+      if (!slot && caught && !this.locked && (hand.visible || !near) && this.throw(held, which, t)) return events;
       if (!slot && caught && !this.locked && other.last.visible && other.carrying === null && apart(hand, other.last) < PASS_RADIUS) {
         this.give(id, which, 1 - which);
         if (!hand.visible && !other.last.grabbing) {
@@ -87,12 +98,8 @@ export class World {
         return events;
       }
       this.hidden = null;
-      const before = slot && [...this.blocks.values()].find((b) => b.slot === slot.id);
-      if (before) Object.assign(before, before.home, { slot: null });
-      Object.assign(held, slot ? { x: slot.x, y: slot.y } : held.home, { held: false, slot: slot?.id ?? null });
       own.carrying = null;
-      events.push({ type: 'drop', id, slot: slot?.id ?? null });
-      return events;
+      return [...events, this.settle(id, slot)];
     }
 
     if (hand.slam && Math.abs(hand.slam.x - BUZZER.x) < BUZZER.halfWidth) {
@@ -109,7 +116,7 @@ export class World {
       } else if (near !== null) {
         own.carrying = near;
         const block = this.blocks.get(near)!;
-        Object.assign(block, { held: true, slot: null });
+        Object.assign(block, { held: true, slot: null, flying: null });
         this.carry(block, hand);
         events.push({ type: 'grab', id: near });
       }
@@ -117,10 +124,66 @@ export class World {
     return events;
   }
 
+  /** Moves thrown blocks along. Call once per picture, after both hands. */
+  fly(t: number): StageEvent[] {
+    const events: StageEvent[] = [];
+    for (const [id, block] of this.blocks) {
+      const { flying } = block;
+      if (!flying) continue;
+      const to = flying.to;
+      const hand = to && 'hand' in to ? this.hands[to.hand] : null;
+      const aim = to && 'slot' in to ? to.slot : hand ? above(hand.last) : null;
+      const ready = !hand || (hand.last.visible && hand.carrying === null);
+      const gone = to && 'slot' in to && !this.slots.some((s) => s.id === to.slot.id);
+      if (this.locked || gone) events.push(this.settle(id, null));
+      else if (t < flying.t + flying.ms) Object.assign(block, flightAt(flying, t, ready ? aim : null));
+      else if (hand && ready && to && 'hand' in to) {
+        Object.assign(block, { held: true, flying: null });
+        this.hold(id, to.hand);
+      } else events.push(this.settle(id, to && 'slot' in to ? to.slot : null));
+    }
+    return events;
+  }
+
+  /** Lets a block fly if the hand was swinging when it opened. */
+  private throw(block: Block, which: number, t: number) {
+    const own = this.hands[which];
+    const speed = swing(own.path, !own.last.visible);
+    if (!speed || Number.isNaN(t)) return false;
+    const other = this.hands[1 - which];
+    const aims: { to: Thrown['to']; at: Spot; extra: number }[] = this.slots.map((slot) => ({
+      to: { slot }, at: slot, extra: [...this.blocks.values()].some((b) => b.slot === slot.id) ? TAKEN : 0,
+    }));
+    if (other.last.visible && other.carrying === null) aims.push({ to: { hand: 1 - which }, at: above(other.last), extra: 0 });
+    const best = aims
+      .map((a) => ({ ...a, ...passes(block, speed, a.at) }))
+      .map((a) => ({ ...a, miss: a.miss + a.extra }))
+      .filter((a) => a.miss < AIM)
+      .sort((a, b) => a.miss - b.miss)[0];
+    Object.assign(block, { held: false, slot: null, flying: { ...launch(block, speed, t, best?.ms), to: best?.to ?? null } });
+    own.carrying = null;
+    own.path = [];
+    this.hidden = null;
+    return true;
+  }
+
+  /** Puts a block into a place, or back where it came from. */
+  private settle(id: string, slot: Slot | null): StageEvent {
+    const block = this.blocks.get(id)!;
+    const before = slot && [...this.blocks.values()].find((b) => b.slot === slot.id);
+    if (before) Object.assign(before, before.home, { slot: null });
+    Object.assign(block, slot ? { x: slot.x, y: slot.y } : block.home, { held: false, slot: slot?.id ?? null, flying: null });
+    return { type: 'drop', id, slot: slot?.id ?? null };
+  }
+
   private give(id: string, from: number, to: number) {
     this.hidden = null;
     this.hands[from].carrying = null;
     this.hands[from].catching = 0;
+    this.hold(id, to);
+  }
+
+  private hold(id: string, to: number) {
     this.hands[to].carrying = id;
     this.hands[to].catching = CATCH_PICTURES;
     this.carry(this.blocks.get(id)!, this.hands[to].last);
@@ -137,10 +200,12 @@ export class World {
   }
 
   private carry(block: Block, hand: Spot) {
-    block.x = hand.x;
-    block.y = hand.y - HOLD_LIFT;
+    Object.assign(block, above(hand));
   }
 }
+
+/** Where a hand holds a block. */
+const above = ({ x, y }: Spot) => ({ x, y: y - HOLD_LIFT });
 
 /** Halfway between square and true shape: generous sideways, where reaching is harder. */
 const apart = (a: Spot, b: Spot) => Math.hypot((a.x - b.x) * Math.sqrt(STAGE_ASPECT), a.y - b.y);

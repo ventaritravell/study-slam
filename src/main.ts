@@ -302,10 +302,13 @@ function apply(states: HandState[], now: number) {
   hands = states;
   if (screen === 'welcome' || screen === 'character') return;
   const events = states.flatMap((state, i) => {
-    const mine = world.update(state, i);
+    const mine = world.update(state, i, now);
     stage.react(mine, state.slam !== null, performance.now(), i);
     return mine;
   });
+  const landed = world.fly(now);
+  stage.react(landed, false, performance.now());
+  events.push(...landed);
   const pressed = events.some((e) => e.type === 'press');
   const sign = clearestSign(states);
 

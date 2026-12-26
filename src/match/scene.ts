@@ -102,7 +102,7 @@ export class MatchScene {
   private checkOrder() {
     const row = this.world.inSlots();
     const order = row.join();
-    const holding = [...this.world.blocks.values()].some((b) => b.held);
+    const holding = [...this.world.blocks.values()].some((b) => b.held || b.flying);
     if (order !== this.order || holding || row.includes(null)) {
       this.order = order;
       this.fullSince = row.includes(null) || holding ? Infinity : this.now;
@@ -137,7 +137,7 @@ export class MatchScene {
       block.look.label = option.label[this.lang];
       if (!(answering && this.myTurn)) {
         block.look.charge = 0;
-        Object.assign(block, block.home, { slot: null }); // clear of the buzzer, which comes back up
+        Object.assign(block, block.home, { slot: null, flying: null }); // clear of the buzzer, which comes back up
       }
       if (over) {
         const place = v.task!.right.indexOf(option.id);

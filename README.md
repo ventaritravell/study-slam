@@ -23,6 +23,7 @@ player the first time.
 | Buzz | Slam your hand down | Space |
 | Answer | Hold up 1 to 4 fingers, or carry the block into the frame | Keys 1 to 4, or drag |
 | Pass a block | Bring your hands together and close the other one | |
+| Throw a block | Swing your fist and open it on the way, towards the ring, a frame or your other hand |
 | Go on | Thumbs up | Enter |
 
 The game is in English and Spanish. Before you start, "Change character" lets you pick a hand, a glove, clothes and an object.

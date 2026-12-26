@@ -229,9 +229,12 @@ export class Stage {
           label.material.needsUpdate = true;
         }
       }
-      if (!block.held && !block.slot && !this.calm) target.y += Math.sin(tMs / 700 + target.x) * 0.1;
-      target.z = block.held ? 0.1 : -0.8 + (look.charge ?? 0) * 1.2;
-      mesh.position.lerp(target, block.held ? 0.6 : 0.18);
+      if (!block.held && !block.slot && !block.flying && !this.calm) target.y += Math.sin(tMs / 700 + target.x) * 0.1;
+      target.z = block.held || block.flying ? 0.1 : -0.8 + (look.charge ?? 0) * 1.2;
+      mesh.position.lerp(target, block.held || block.flying ? 0.6 : 0.18);
+      // Tumbles the way it was thrown, and lands upright.
+      if (block.flying && !this.calm) mesh.rotation.z -= Math.sign(block.flying.speed.x || 1) * 0.16;
+      else mesh.rotation.z = (mesh.rotation.z % (Math.PI * 2)) * 0.82;
       const turned = !label && !block.slot;
       mesh.rotation.y += ((turned ? 0.5 : 0) - mesh.rotation.y) * 0.1;
       mesh.rotation.x += ((turned ? 0.35 : 0) - mesh.rotation.x) * 0.1;
