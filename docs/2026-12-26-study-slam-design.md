@@ -156,7 +156,8 @@ tuned in stage 1 by comparing the same person using both.
 
 ### Privacy and safety
 Private codes only; the creator approves each person before any video is shared, and can remove someone. No accounts, no
-recording, no analytics. Hand tracking stays on the computer. Video goes directly to friends, or encrypted through the
+recording, no analytics. Hand tracking stays on the computer. The tracking library reports usage statistics to
+Google by default; the page's security policy blocks that address. Video goes directly to friends, or encrypted through the
 relay. Mute and camera-off are always visible; camera-off hides video from friends while tracking still works.
 The join page says that friends in a direct call can technically see each other's network address.
 It also asks players under 14 to get a parent's OK, with one tick box before the camera starts **[proposal]**. This is a

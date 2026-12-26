@@ -26,13 +26,18 @@ $('#ui').innerHTML = `
   </section>
   <section class="prompt" aria-live="polite" hidden><h2></h2><p></p></section>
   <aside class="corner" hidden><span class="hint" data-t="showHand"></span></aside>
-  <div class="next" hidden><button class="button quiet" id="test" data-t="startTest"></button></div>
+  <div class="next" hidden>
+    <button class="button quiet" id="switch" data-t="useMouse"></button>
+    <button class="button quiet" id="leave" data-t="leave"></button>
+    <button class="button quiet" id="test" data-t="startTest"></button>
+  </div>
   <section class="result" hidden><div>
     <h2></h2>
     <dl>
       <dt data-t="slams"></dt><dd id="r-slams"></dd>
       <dt data-t="grabs"></dt><dd id="r-grabs"></dd>
       <dt data-t="accidents"></dt><dd id="r-accidents"></dd>
+      <dt data-t="reaction"></dt><dd id="r-reaction"></dd>
       <dt data-t="speed"></dt><dd id="r-speed"></dd>
     </dl>
     <div class="actions">
@@ -43,8 +48,8 @@ $('#ui').innerHTML = `
 
 let lang: Lang = navigator.language.startsWith('es') ? 'es' : 'en';
 let problem: Key | null = null;
+let starting: CameraInput | 'loading' | null = null;
 const world = new PracticeWorld();
-const stage = new Stage($('#stage'));
 const tracker = new GestureTracker();
 let hand: HandState = { visible: false, x: 0.5, y: 0.45, curl: 0, grabbing: false, slam: null };
 let camera: CameraInput | null = null;
@@ -60,13 +65,32 @@ const HOMES = [[0.18, 0.5], [0.3, 0.25], [0.5, 0.3], [0.2, 0.72], [0.38, 0.5]] a
 function translate() {
   document.documentElement.lang = lang;
   document.querySelectorAll<HTMLElement>('[data-t]').forEach((el) => (el.textContent = t(el.dataset.t as Key, lang)));
+  $('.problem').hidden = !problem;
   if (problem) $('.problem').textContent = t(problem, lang);
+  if (starting) $('#camera').textContent = t('loading', lang);
 }
 translate();
+const stage = openStage();
+
+function openStage() {
+  try {
+    return new Stage($('#stage'));
+  } catch (error) {
+    problem = 'noGraphics';
+    $('.welcome .actions').hidden = true;
+    translate();
+    throw error;
+  }
+}
+
 $('.lang').onclick = () => {
   lang = lang === 'en' ? 'es' : 'en';
   translate();
+  dropFocus();
 };
+
+/** Otherwise keys would keep pressing whichever button was clicked last. */
+const dropFocus = () => (document.activeElement as HTMLElement | null)?.blur();
 
 function newBlock(index = nextBlock++) {
   const [x, y] = HOMES[index % HOMES.length];
@@ -75,40 +99,68 @@ function newBlock(index = nextBlock++) {
 
 function begin() {
   problem = null;
+  translate();
   $('.welcome').hidden = true;
-  $('.prompt').hidden = $('.next').hidden = false;
-  newBlock();
+  $('.corner').hidden = !camera;
+  practise();
 }
 
-$('#mouse').onclick = () => {
-  mouse = new MouseInput(window, stage.toStage);
-  // Otherwise Space would also press whichever button was clicked last.
-  (document.activeElement as HTMLElement | null)?.blur();
+function practise() {
+  test = null;
+  $('.result').hidden = $('#leave').hidden = true;
+  $('.prompt').hidden = $('.next').hidden = $('#test').hidden = false;
+  $('#switch').hidden = !camera;
+  newBlock();
+  dropFocus();
+}
+
+$('#mouse').onclick = $('#switch').onclick = () => {
+  if (starting && starting !== 'loading') starting.stop();
+  starting = null;
+  $<HTMLButtonElement>('#camera').disabled = false;
+  camera?.stop();
+  camera?.video.remove();
+  camera = null;
+  mouse ??= new MouseInput(window, stage.toStage);
   begin();
 };
 
 $('#camera').onclick = async () => {
   const button = $<HTMLButtonElement>('#camera');
-  const other = $<HTMLButtonElement>('#mouse');
-  button.disabled = other.disabled = true;
-  button.textContent = t('loading', lang);
-  $('.problem').hidden = true;
+  button.disabled = true;
+  starting = 'loading';
+  problem = null;
+  translate();
+  const { CameraInput } = await import('./input/camera');
+  if (!starting) return; // the player chose the mouse meanwhile
+  const mine = (starting = new CameraInput());
   try {
-    const { CameraInput } = await import('./input/camera');
-    camera = new CameraInput();
-    await camera.start((frame) => apply(tracker.update(frame), frame.t));
+    await mine.start((frame) => apply(tracker.update(frame), frame.t), () => backToWelcome('stopped'));
+    if (starting !== mine) return; // the player chose the mouse meanwhile
+    starting = null;
+    camera = mine;
     $('.corner').prepend(camera.video);
-    $('.corner').hidden = false;
     begin();
   } catch (error) {
+    if (starting !== mine) return;
+    starting = null;
     console.warn('Camera did not start:', error);
-    camera = null;
-    problem = cameraProblem(error);
-    $('.problem').hidden = false;
+    backToWelcome(cameraProblem(error));
+  } finally {
+    if (!starting) button.disabled = false;
   }
-  button.disabled = other.disabled = false;
-  translate();
 };
+
+function backToWelcome(why: Key) {
+  camera?.video.remove();
+  camera = null;
+  test = null;
+  hand = { ...hand, visible: false, grabbing: false, slam: null };
+  problem = why;
+  translate();
+  for (const part of ['.prompt', '.next', '.corner', '.result']) $(part).hidden = true;
+  $('.welcome').hidden = false;
+}
 
 /** Runs once per hand picture, so no swing is missed even if drawing is slower. */
 function apply(state: HandState, now: number) {
@@ -122,7 +174,7 @@ function apply(state: HandState, now: number) {
     learned.grab = true;
     if (!test) setTimeout(() => !test && newBlock(), 700);
   }
-  test?.update(now, events, state.slam !== null);
+  test?.update(now, events, state.slam !== null, state.visible);
 }
 const dropped = (e: StageEvent) => e.type === 'drop' && e.inSlot;
 
@@ -131,17 +183,12 @@ function startTest() {
   testBlockRound = -1;
   world.removeBlock('block');
   test.start(performance.now());
-  $('.next').hidden = $('.result').hidden = true;
-  $('.prompt').hidden = false;
-  (document.activeElement as HTMLElement | null)?.blur();
+  $('.result').hidden = $('#test').hidden = $('#switch').hidden = true;
+  $('.prompt').hidden = $('.next').hidden = $('#leave').hidden = false;
+  dropFocus();
 }
 $('#test').onclick = $('#again').onclick = startTest;
-$('#practice').onclick = () => {
-  test = null;
-  $('.result').hidden = true;
-  $('.prompt').hidden = $('.next').hidden = false;
-  newBlock();
-};
+$('#practice').onclick = $('#leave').onclick = practise;
 
 function say(title: string, detail: string, now = false) {
   const [h2, p] = [$('.prompt h2'), $('.prompt p')];
@@ -160,13 +207,15 @@ function showTest(run: GoNoGo) {
   const v = run.view;
   stage.buzzerLit = v.step === 'slams' && v.prompting;
   if (v.step === 'done') {
-    $('.prompt').hidden = true;
+    $('.prompt').hidden = $('.next').hidden = true;
     if (!$('.result').hidden) return;
     $('.result').hidden = false;
-    $('.result h2').textContent = t(v.passed ? 'passed' : 'failed', lang);
+    $('.result h2').dataset.t = v.passed ? 'passed' : 'failed';
+    translate();
     $('#r-slams').textContent = `${v.slams} / 20`;
     $('#r-grabs').textContent = `${v.grabs} / 20`;
     $('#r-accidents').textContent = String(v.accidents);
+    $('#r-reaction').textContent = `${v.reactionMs} ms`;
     $('#r-speed').textContent = camera ? `${Math.round(camera.speed.perSecond)} (${Math.round(camera.speed.workMs)} ms)` : '–';
     return;
   }

@@ -8,43 +8,61 @@ export type GoNoGoView = {
   grabs: number;
   accidents: number;
   secondsLeft: number;
+  /** Middle value of the times from prompt to slam. */
+  reactionMs: number;
   passed: boolean;
 };
 
 const ROUNDS = 20;
 const NEEDED = 18;
 const MAX_ACCIDENTS = 1;
-const LIMIT = { slams: 3000, grabs: 8000, calm: 120000 };
+const LIMIT = { slams: 3000, grabs: 8000 };
+const CALM_MS = 120000;
+const LONGEST_STEP_MS = 250; // a longer pause means the page was hidden, which is not playing
 
 /** Decides whether hand controls are good enough: 20 slams, 20 blocks, then two minutes without slamming. */
 export class GoNoGo {
   readonly view: GoNoGoView = {
-    step: 'slams', round: 0, prompting: false, slams: 0, grabs: 0, accidents: 0, secondsLeft: 0, passed: false,
+    step: 'slams', round: 0, prompting: false, slams: 0, grabs: 0, accidents: 0, secondsLeft: 0, reactionMs: 0, passed: false,
   };
   private changeAt = 0;
+  private promptedAt = 0;
+  private lastT = 0;
+  private calmLeft = CALM_MS;
+  private reactions: number[] = [];
 
   start(tMs: number) {
+    this.lastT = tMs;
     this.rest(tMs);
   }
 
-  update(tMs: number, events: StageEvent[], slammed: boolean) {
+  update(tMs: number, events: StageEvent[], slammed: boolean, visible = true) {
     const v = this.view;
     if (v.step === 'done') return;
-    v.secondsLeft = Math.max(0, Math.ceil((this.changeAt - tMs) / 1000));
+    const step = tMs - this.lastT;
+    this.lastT = tMs;
+    v.secondsLeft = Math.ceil(this.calmLeft / 1000);
     if (!v.prompting) {
       if (tMs >= this.changeAt) {
         v.prompting = true;
-        this.changeAt = tMs + LIMIT[v.step];
+        this.promptedAt = tMs;
+        if (v.step !== 'calm') this.changeAt = tMs + LIMIT[v.step];
       }
       return;
     }
     if (v.step === 'calm') {
       if (slammed) v.accidents++;
-      if (tMs >= this.changeAt) this.finish();
+      if (visible && step <= LONGEST_STEP_MS) this.calmLeft -= step;
+      if (this.calmLeft <= 0) this.finish();
       return;
     }
-    const success = events.some((e) => (v.step === 'slams' ? e.type === 'press' : e.type === 'drop' && e.inSlot));
-    if (success) v[v.step]++;
+    const press = events.find((e) => e.type === 'press' && e.t >= this.promptedAt);
+    if (v.step === 'slams' && press?.type === 'press') {
+      v.slams++;
+      this.reactions.push(press.t - this.promptedAt);
+      const sorted = [...this.reactions].sort((a, b) => a - b);
+      v.reactionMs = Math.round(sorted[Math.floor(sorted.length / 2)]);
+    } else if (v.step === 'grabs' && events.some((e) => e.type === 'drop' && e.inSlot)) v.grabs++;
     else if (tMs < this.changeAt) return;
     v.round++;
     if (v.round === ROUNDS) {

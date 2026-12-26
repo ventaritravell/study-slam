@@ -25,7 +25,9 @@ export class MouseInput {
     on('pointerup', () => (this.grabbing = false));
     on('pointercancel', () => (this.grabbing = false));
     on<KeyboardEvent>('keydown', (e) => {
-      if (e.code !== 'Space' || e.repeat) return;
+      if (e.code !== 'Space') return;
+      e.preventDefault(); // Space would also press a focused button
+      if (e.repeat) return;
       this.slam = { t: performance.now() + KEY_DELAY_MS, x: BUZZER.x };
     });
   }

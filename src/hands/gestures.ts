@@ -4,6 +4,7 @@ import type { Hand, HandFrame, HandState, Point, Slam } from './types';
 // All distances below are in "hands" (wrist to middle knuckle), so sitting near or far changes nothing.
 const SLAM_DROP = 1; // a slam falls at least this far...
 const SLAM_WINDOW_MS = 200; // ...within this time
+const SLAM_SPEED = 8; // ...and at some point is this fast, in hands per second; lowering a tired arm is not
 const LOST_DROP = 0.3; // enough, if the hand was falling this fast when the picture blurred and it vanished
 const LOST_SPEED = 8; // hands per second
 const STILL_SPEED = 1; // slower than this ends a swing
@@ -14,7 +15,10 @@ const RELEASE_CURL = 0.45;
 const CONFIRM_FRAMES = 2;
 
 const LOST_MS = 300;
-const MAX_JUMP = 2.5; // a "hand" further away than this between frames is another hand
+const MAX_JUMP = 2.5; // a "hand" further away than this between pictures is another hand...
+const MAX_GAP_JUMP = 6; // ...or this far, if ours was out of sight for a while
+const SAME_PLACE = 0.7;
+const KEEP_MS = 320;
 
 /** Middle part of the picture that covers the whole stage, so players never reach out of view. */
 const REACH = { x0: 0.2, x1: 0.8, y0: 0.2, y1: 0.8 };
@@ -34,6 +38,7 @@ export class GestureTracker {
   private size = 0;
   private path: Sample[] = [];
   private last: Sample | null = null;
+  private others: Sample[] = []; // hands in view that are not the one playing
   private seenAt = -Infinity;
   private armed = true;
   private slammedAt = -Infinity;
@@ -50,18 +55,33 @@ export class GestureTracker {
     return this.state;
   }
 
+  /** Stays with the hand already playing. Without one, takes the largest, which is usually the nearest. */
   private choose({ hands, t, aspect }: HandFrame): Hand | null {
+    const seen = hands.map((hand) => ({ hand, t, ...palm(hand.image, aspect), length: palmLength(hand.image, aspect) }));
     const last = this.last;
-    const tracking = last && t - this.seenAt < LOST_MS;
-    let best: Hand | null = null;
-    let bestScore = Infinity;
-    for (const hand of hands) {
-      const p = palm(hand.image, aspect);
-      const score = tracking ? Math.hypot(p.x - last.x, p.y - last.y) / this.size : -palmLength(hand.image, aspect);
-      if (tracking && score > MAX_JUMP) continue;
-      if (score < bestScore) [best, bestScore] = [hand, score];
+    if (!last || t - this.seenAt >= LOST_MS) {
+      const largest = seen.reduce<(typeof seen)[number] | null>((a, b) => (a && a.length >= b.length ? a : b), null);
+      this.others = seen.filter((s) => s !== largest);
+      return largest?.hand ?? null;
     }
-    return best;
+    const away = (s: Sample, from: Sample) => Math.hypot(s.x - from.x, s.y - from.y) / this.size;
+
+    // First recognise the hands we already know are someone else's, or the player's resting hand.
+    const known = new Set<Sample>();
+    for (const other of this.others) {
+      const match = seen
+        .filter((s) => !known.has(s) && away(s, other) < SAME_PLACE && away(s, other) < away(s, last))
+        .sort((a, b) => away(a, other) - away(b, other))[0];
+      if (match) known.add(match);
+    }
+    const reach = Math.min(MAX_GAP_JUMP, MAX_JUMP * Math.max(1, (t - this.seenAt) / 50));
+    const mine = seen
+      .filter((s) => !known.has(s) && away(s, last) <= reach)
+      .sort((a, b) => away(a, last) - away(b, last))[0];
+    const others = seen.filter((s) => s !== mine);
+    if (others.length) this.others = others;
+    else if (mine && hands.length === 1) this.others = this.others.filter((o) => t - o.t < LOST_MS);
+    return mine?.hand ?? null;
   }
 
   private follow(hand: Hand, { t, aspect }: HandFrame) {
@@ -78,7 +98,7 @@ export class GestureTracker {
     const at: Sample = { t, ...palm(hand.image, aspect) };
     this.last = at;
     this.path.push(at);
-    while (t - this.path[0].t > SLAM_WINDOW_MS) this.path.shift();
+    while (t - this.path[0].t > KEEP_MS) this.path.shift();
 
     this.state.visible = true;
     this.state.x = this.smoothX.filter(reachX(at.x / aspect), t);
@@ -101,16 +121,17 @@ export class GestureTracker {
     const before = this.path.at(-2);
     if (!before) return null;
     if (!this.armed) {
-      const speed = (now.y - before.y) / this.size / ((now.t - before.t) / 1000);
-      if (speed < STILL_SPEED && now.t - this.slammedAt > REARM_MS) {
+      if (this.speed(before, now) < STILL_SPEED && now.t - this.slammedAt > REARM_MS) {
         this.armed = true;
         this.path = [now];
       }
       return null;
     }
-    const top = this.path.reduce((a, b) => (b.y <= a.y ? b : a));
+    // After a gap, the last picture before it is still part of the swing.
+    const since = now.t - Math.max(SLAM_WINDOW_MS, now.t - before.t + 1);
+    const top = highest(this.path.filter((s) => s.t >= since));
     const drop = (now.y - top.y) / this.size;
-    if (drop < SLAM_DROP || Math.abs(now.x - top.x) > now.y - top.y) return null;
+    if (drop < SLAM_DROP || Math.abs(now.x - top.x) > now.y - top.y || this.topSpeed() < SLAM_SPEED) return null;
     // The hand crossed the line somewhere between the last two pictures: work out when.
     const extra = (drop - SLAM_DROP) * this.size;
     const share = Math.min(1, extra / Math.max(1e-6, now.y - before.y));
@@ -121,9 +142,10 @@ export class GestureTracker {
     // The path is kept: fast hands often vanish for one picture and reappear at the end of the swing.
     const now = this.path.at(-1);
     if (now && this.armed) {
-      const top = this.path.reduce((a, b) => (b.y <= a.y ? b : a));
+      const top = highest(this.path);
       const drop = (now.y - top.y) / this.size;
-      const speed = drop / ((now.t - top.t) / 1000 || Infinity);
+      // The tracker often lags for a picture before it loses the hand, so take the fastest recent step.
+      const speed = Math.max(0, ...this.path.slice(-4).map((s, i, few) => (i ? this.speed(few[i - 1], s) : 0)));
       const straight = Math.abs(now.x - top.x) <= now.y - top.y;
       if (drop >= LOST_DROP && speed >= LOST_SPEED && straight) {
         this.state.slam = this.slam(t, (top.x + now.x) / 2 / aspect);
@@ -138,12 +160,29 @@ export class GestureTracker {
     }
   }
 
+  /** How fast the hand fell between two pictures, in hands per second. */
+  private speed(from: Sample, to: Sample) {
+    return ((to.y - from.y) / this.size / (to.t - from.t)) * 1000;
+  }
+
+  /** Fastest fall in the recent path, measured over at least 60 ms so shaking does not count. */
+  private topSpeed() {
+    let best = 0;
+    for (let i = 0; i < this.path.length; i++) {
+      const end = this.path.slice(i + 1).find((s) => s.t - this.path[i].t >= 60);
+      if (end) best = Math.max(best, this.speed(this.path[i], end));
+    }
+    return best;
+  }
+
   private slam(t: number, x: number): Slam {
     this.armed = false;
     this.slammedAt = t;
     return { t, x: reachX(x) };
   }
 }
+
+const highest = (path: Sample[]) => path.reduce((a, b) => (b.y <= a.y ? b : a));
 
 function palm(image: Point[], aspect: number) {
   const [a, b, c] = [image[WRIST], image[5], image[17]];

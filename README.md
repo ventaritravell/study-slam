@@ -19,8 +19,10 @@ Open http://localhost:5190 in Chrome or Edge.
 
 1. **Seeing the hand** (`src/input/camera.ts`): Google's MediaPipe finds 21 points on your hand in each webcam picture. This
    happens on your computer; no picture is sent anywhere. The model itself is downloaded from Google when you start.
+   The library would also report usage statistics to Google; a rule in `index.html` blocks that.
 2. **Understanding it** (`src/hands/gestures.ts`): the 21 points become three moves. Point follows the palm. Grab checks how
-   close the fingertips are to the wrist. Slam checks for a drop of one hand length within 0.2 seconds. Distances are measured
+   close the fingertips are to the wrist. Slam checks for a drop of one hand length within 0.2 seconds, fast enough
+   that lowering a tired arm does not count. Distances are measured
    in hand lengths, so sitting nearer or further away makes no difference.
 3. **The rules** (`src/stage/layout.ts`): what a move does, such as pressing the buzzer or carrying a block.
 4. **Drawing it** (`src/stage/stage.ts`, `glove.ts`): the 3D stage, made with Three.js.

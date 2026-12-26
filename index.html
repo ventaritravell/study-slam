@@ -3,6 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- The hand tracker would report usage statistics to Google. Players are kids, so only the model download is allowed. -->
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'self' data: blob: https://storage.googleapis.com" />
     <title>Study Slam</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect y='19' width='32' height='9' rx='3' fill='%2316426b'/><path d='M4 20a12 12 0 0 1 24 0z' fill='%23e0202c'/></svg>" />
   </head>

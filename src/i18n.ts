@@ -32,6 +32,10 @@ const en = {
   missing: 'No camera found. Plug one in and try again, or play with the mouse.',
   busy: 'Another app is using the camera. Close it and try again, or play with the mouse.',
   unknown: 'The hand tracker did not start. Check your internet connection and try again, or play with the mouse.',
+  stopped: 'The camera stopped. Check that it is plugged in and turn it on again, or play with the mouse.',
+  noGraphics: 'This browser cannot draw 3D. Try the latest Chrome or Edge, and turn on graphics acceleration in its settings.',
+  leave: 'Leave the test',
+  reaction: 'Usual time to slam',
   language: 'Español',
 };
 
@@ -69,6 +73,10 @@ const es: Record<Key, string> = {
   missing: 'No se encuentra ninguna cámara. Conecta una e inténtalo otra vez, o juega con el ratón.',
   busy: 'Otra aplicación está usando la cámara. Ciérrala e inténtalo otra vez, o juega con el ratón.',
   unknown: 'El seguimiento de manos no ha arrancado. Revisa tu conexión a internet e inténtalo otra vez, o juega con el ratón.',
+  stopped: 'La cámara se ha parado. Comprueba que está conectada y actívala otra vez, o juega con el ratón.',
+  noGraphics: 'Este navegador no puede dibujar en 3D. Prueba la última versión de Chrome o Edge y activa la aceleración gráfica en sus ajustes.',
+  leave: 'Salir de la prueba',
+  reaction: 'Tiempo normal hasta el golpe',
   language: 'English',
 };
 

@@ -65,3 +65,29 @@ it('a slam between prompts counts for nothing, and a missed drop can be retried'
   g.update((t += 50), [{ type: 'drop', id: 'test', inSlot: false }], false);
   expect(g.view).toMatchObject({ round, prompting: true, grabs: 0 });
 });
+
+const calmPart = () => {
+  const g = new GoNoGo();
+  g.start(0);
+  let t = 0;
+  while (!(g.view.step === 'calm' && g.view.prompting)) g.update((t += 50), [], false);
+  return { g, t };
+};
+it('the calm part only counts time with a hand in view and the page open', () => {
+  const a = calmPart();
+  a.g.update(a.t + 130000, [], false);
+  expect(a.g.view.step).toBe('calm');
+  const b = calmPart();
+  for (let i = 0; i < 20 * 130; i++) b.g.update((b.t += 50), [], false, false);
+  expect(b.g.view.step).toBe('calm');
+});
+it('a swing from before the prompt does not count, and reaction time uses the time of the swing', () => {
+  const g = new GoNoGo();
+  g.start(0);
+  let t = 0;
+  while (!g.view.prompting) g.update((t += 10), [], false);
+  g.update(t + 20, [{ type: 'press', t: t - 15 }], true);
+  expect(g.view).toMatchObject({ slams: 0, prompting: true });
+  g.update(t + 400, [{ type: 'press', t: t + 330 }], true);
+  expect(g.view).toMatchObject({ slams: 1, reactionMs: 330 });
+});

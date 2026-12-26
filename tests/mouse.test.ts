@@ -37,3 +37,8 @@ it('stops listening', () => {
   send('keydown', { code: 'Space' });
   expect(mouse.state().slam).toBeNull();
 });
+it('Space does not also press a focused button', () => {
+  const e = Object.assign(new Event('keydown', { cancelable: true }), { code: 'Space' });
+  target.dispatchEvent(e);
+  expect(e.defaultPrevented).toBe(true);
+});

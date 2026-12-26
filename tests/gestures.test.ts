@@ -164,3 +164,78 @@ describe('losing and choosing hands', () => {
     expect(p.last.y).toBe(0);
   });
 });
+
+/** Smooth start and stop, like a real arm. */
+const ease = (k: number) => 10 * k ** 3 - 15 * k ** 4 + 6 * k ** 5;
+/** Repeatable small shaking of the hand. */
+function shaker(seed: number) {
+  return () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 2;
+}
+
+describe('like real hands (from the code review)', () => {
+  const size = 0.12;
+  it.each([0.01, 0.03])('a shaking hand (%f) that vanishes mid-swing still slams', (shake) => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const r = shaker(seed * 999);
+      const p = new Player();
+      for (let i = 0; i < 12; i++) p.step(fakeHand({ y: 0.4 + r() * shake * size, size }));
+      p.step(fakeHand({ y: 0.4 + 0.42 * size, size }));
+      for (let i = 0; i < 12; i++) p.step();
+      expect(p.slams).toHaveLength(1);
+    }
+  });
+  it.each([[2, 1], [2.6, 1], [3, 2], [4, 3], [3, 5]])('reappearing %f hands lower after %i lost pictures is a slam', (drop, lost) => {
+    const p = new Player();
+    p.hold(300, { y: 0.25, size });
+    for (let i = 0; i < lost; i++) p.step();
+    p.hold(300, { y: 0.25 + drop * size, size });
+    expect(p.slams).toHaveLength(1);
+  });
+  it.each([[2, 500], [3, 800], [4, 1000], [5, 1200]])('lowering the arm %i hands in %i ms is not a slam', (hands, ms) => {
+    const p = new Player();
+    p.hold(300, { y: 0.2, size });
+    for (let t = 0; t <= ms; t += FRAME) p.step(fakeHand({ y: 0.2 + hands * size * ease(t / ms), size }));
+    p.hold(200, { y: 0.2 + hands * size, size });
+    expect(p.slams).toHaveLength(0);
+  });
+  it.each([[2, 200], [3, 250], [4, 300]])('a real swing of %i hands in %i ms is one slam', (hands, ms) => {
+    const p = new Player();
+    p.hold(300, { y: 0.2, size });
+    for (let t = 0; t <= ms; t += FRAME) p.step(fakeHand({ y: 0.2 + hands * size * ease(t / ms), size }));
+    p.hold(300, { y: 0.2 + hands * size, size });
+    expect(p.slams).toHaveLength(1);
+  });
+  it.each([[0.5, 0.65], [0.6, 0.6], [0.42, 0.62], [0.55, 0.45]])('missing our hand for a moment never hands control to another at %f, %f', (x, y) => {
+    const p = new Player();
+    const mine = fakeHand({ x: 0.45, y: 0.4, size: 0.15 });
+    const other = fakeHand({ x, y, size: 0.15 });
+    for (let i = 0; i < 10; i++) p.step(mine);
+    for (let i = 0; i < 10; i++) p.step(other, mine);
+    const before = p.last;
+    for (let i = 0; i < 4; i++) p.step(other);
+    expect(p.last.x).toBeCloseTo(before.x, 2);
+    p.step(other, mine);
+    expect(p.last.x).toBeCloseTo(before.x, 2);
+    expect(p.last.y).toBeCloseTo(before.y, 2);
+    expect(p.slams).toHaveLength(0);
+  });
+  it('another hand can take over once ours has really left, without a slam', () => {
+    const p = new Player();
+    const other = fakeHand({ x: 0.6, y: 0.6, size: 0.15 });
+    for (let i = 0; i < 10; i++) p.step(other, fakeHand({ x: 0.4, y: 0.4, size: 0.2 }));
+    const before = p.last.x;
+    for (let i = 0; i < 15; i++) p.step(other);
+    expect(p.last.x).toBeGreaterThan(before + 0.1);
+    expect(p.slams).toHaveLength(0);
+  });
+  it.each([
+    [[0.373, 0.372, 0.386, 0.441, 0.478]],
+    [[0.372, 0.372, 0.38, 0.417, 0.472, 0.505]],
+  ])('the tracker lagging just before it loses a fast hand is still a slam (recorded) %#', (heights) => {
+    const p = new Player();
+    p.hold(300, { y: heights[0], size: 0.154 });
+    for (const y of heights) p.step(fakeHand({ y, size: 0.154 }));
+    for (let i = 0; i < 12; i++) p.step();
+    expect(p.slams).toHaveLength(1);
+  });
+});
