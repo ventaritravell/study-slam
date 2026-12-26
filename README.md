@@ -72,6 +72,10 @@ plays the ghost, and the questions are in `src/quiz/geography.ts`. Flags come fr
 3. **A fair buzz** (`src/net/friendMatch.ts`): each computer times its own player, from the moment the button came on *there*.
    The referee waits 0.4 seconds for everyone's time and the shortest wins, so a slow connection does not cost the point.
 
+4. **Friends on the stage** (`src/net/live.ts`, `src/stage/contestant.ts`): about ten times a second each computer sends where its
+   player's hands, fingers, pressed buttons and blocks are. The others draw that player's character doing the same, in a circle
+   under the round screen (`src/stage/stage.ts`). Nobody downloads a model: every character is built from simple shapes in code.
+
 No camera pictures are sent to friends. `tests/browser/two.html` shows two players side by side.
 
 ## Checking it

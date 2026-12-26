@@ -65,7 +65,7 @@ button:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
 .clock i { display: block; height: 100%; border-radius: inherit; background: var(--teal); transform-origin: left; }
 .clock.low i { background: var(--sand); }
 
-/* On the right, under the question: everybody's name, points and face. The stage says where that is and how large. */
+/* On the right: everybody's name, points and face. The stage says where that is and how large. */
 .scores { --tall: max(38px, calc(var(--unit, 60px) * 1.12)); position: absolute; top: var(--under, 120px); right: var(--edge, 24px); margin: 0; padding: 0; list-style: none; display: grid; gap: calc(var(--tall) * .13); }
 .scores li { display: grid; grid-template: 1fr 1fr / 1fr var(--tall); width: calc(var(--tall) * 2.9); height: var(--tall); border-radius: 12px; overflow: hidden; background: linear-gradient(90deg, #0c2a49f2 calc(100% - var(--tall)), transparent 0); box-shadow: 0 0 0 3px var(--player); font-weight: 700; }
 .scores span, .scores b { grid-column: 1; display: grid; place-items: center; padding: 0 .4em; overflow: hidden; white-space: nowrap; line-height: 1.1; font-size: calc(var(--tall) * .27); }
@@ -75,9 +75,9 @@ button:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
 .scores .active span, .final .active span { color: inherit; }
 .scores .away, .final .away { opacity: .55; }
 .scores .active { color: var(--night); background: linear-gradient(90deg, var(--sand) calc(100% - var(--tall)), transparent 0); box-shadow: 0 0 0 5px var(--sand); }
-/* While there are blocks to sort, everybody moves into a row above them. */
-.scores.row { --tall: max(30px, calc(var(--unit, 60px) * .78)); grid-auto-flow: column; left: 0; right: 0; justify-content: center; margin-top: calc(var(--tall) * -.12); }
-.scores.row ~ .corner.aside { left: var(--edge, 24px); right: auto; top: auto; bottom: 24px; }
+/* While there are blocks to sort, the list is smaller, to stay above them. */
+.scores.small { --tall: max(30px, calc(var(--unit, 60px) * .78)); }
+.scores.small ~ .corner.aside { left: var(--edge, 24px); right: auto; top: auto; bottom: 24px; }
 .final b { font: 400 1.35rem/1.2 var(--poster); }
 .final i { display: none; }
 
@@ -87,7 +87,9 @@ button:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
 .corner.lost video { box-shadow: 0 0 0 3px var(--sand); opacity: .75; }
 .corner .hint { font-weight: 700; background: var(--sand); color: var(--night); border-radius: 10px; padding: .35em .7em; }
 .next { position: absolute; right: 24px; bottom: 24px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-end; gap: .8rem; max-width: calc(100vw - 48px); }
-.next:has(#leave:not([hidden])) { flex-direction: column; } /* clear of the table */
+.next:has(#leave:not([hidden])) { flex-direction: column; gap: .5rem; } /* clear of the table */
+.next:has(#leave:not([hidden])) .button { padding: .6em .9em; }
+
 .mine { display: grid; gap: .6rem; }
 
 .result { position: absolute; inset: 0; display: grid; place-content: center; background: #04101fb3; }

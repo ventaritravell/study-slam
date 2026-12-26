@@ -824,7 +824,7 @@ function showMatch(now: MatchScene) {
   say(hud);
   scoreList($('.scores'), hud.scores);
   document.body.style.setProperty('--rows', String(hud.scores.length));
-  $('.scores').classList.toggle('row', world.slots.length > 0 || world.blocks.size > 0);
+  $('.scores').classList.toggle('small', world.slots.length > 0 || world.blocks.size > 0);
   feelings(now);
 }
 
@@ -956,6 +956,7 @@ function draw() {
   if (screen === 'match') showMatch(scene!);
   if (test) showTest(test);
   stage.invite(cast());
+  stage.me = scene?.me ?? 'me';
   stage.cast = screen === 'character' ? 'dressing' : ['welcome', 'friends', 'room', 'phone'].includes(screen) ? 'aside' : 'match';
   if (stage.cast !== 'match') {
     stage.did(room?.me ?? 'me', { hands: onShow(now), hits: [], pads: 0, chosen: 0, blocks: [] }, now);

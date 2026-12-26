@@ -50,11 +50,11 @@ export class Studio {
     let n = 0;
     for (let row = 0; row < ROWS; row++)
       for (let seat = 0; seat < SEATS; seat++) {
-        const x = (seat - (SEATS - 1) / 2 + (row % 2) / 2) * 0.88;
-        const y = -2.3 + row * 0.85 + 0.05 * Math.sin(t * 1.6 + seat * 1.7 + row * 2.3) + 0.1 * Math.sin(seat * 5.1 + row);
-        const z = -7.6 - row * 0.25;
-        this.crowd.setMatrixAt(n++, at.makeTranslation(x, y, z));
-        this.crowd.setMatrixAt(n++, at.makeScale(1.75, 1.7, 1).setPosition(x, y - 0.72, z));
+        const x = (seat - (SEATS - 1) / 2 + (row % 2) / 2) * 1.2;
+        const y = -2.4 + row * 1.1 + 0.05 * Math.sin(t * 1.6 + seat * 1.7 + row * 2.3) + 0.1 * Math.sin(seat * 5.1 + row);
+        const z = -12.6 - row * 0.25;
+        this.crowd.setMatrixAt(n++, at.makeScale(1.35, 1.35, 1).setPosition(x, y, z));
+        this.crowd.setMatrixAt(n++, at.makeScale(2.4, 2.3, 1).setPosition(x, y - 0.97, z));
       }
     this.crowd.instanceMatrix.needsUpdate = true;
     this.lamps.forEach((lamp, i) => lamp.color.setHex(SAND).multiplyScalar(calm ? 0.8 : 0.35 + 0.65 * Math.max(0, Math.sin(t * 2.4 - i * 0.6))));

@@ -7,7 +7,6 @@ import { Board, type BoardView } from './board';
 import { labelTexture } from './label';
 import { Contestant, type Mood, type Person } from './contestant';
 import { Studio } from './studio';
-import { BAR } from './tiles';
 import { Buzzer, H, TEAL, W, floor, frameShape, glow, place } from './furniture';
 import { BUZZER, type Look, type StageEvent, type World } from './layout';
 import { Pads } from './pads';
@@ -20,6 +19,9 @@ const TONES = {
   right: new THREE.Color(SAND),
   wrong: new THREE.Color(0x23466b),
 };
+
+/** Where the players stand, in the studio's units: around the middle, under the round screen. */
+const CIRCLE = { x: 3.5, z: -0.9, deep: 2.6 };
 
 type Solid = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 type Label = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -67,7 +69,7 @@ export class Stage {
 
     this.backdrop = backdropMaterial();
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(70, 40), this.backdrop);
-    wall.position.z = -9;
+    wall.position.z = -15;
     wall.renderOrder = -3;
     this.scene.add(wall);
 
@@ -82,7 +84,10 @@ export class Stage {
     key.shadow.bias = -0.0008;
     const side = new THREE.PointLight(TEAL, 160, 30);
     side.position.set(9, 3, 4);
-    this.scene.add(key, key.target, side, new THREE.HemisphereLight(0x8fc7e8, 0x0a1f3a, 1.1));
+    // On the faces of the players, from under the round screen.
+    const warm = new THREE.PointLight(0xfff1dc, 38, 14, 1.6);
+    warm.position.set(0, 2.3, -2.6);
+    this.scene.add(key, key.target, side, warm, new THREE.HemisphereLight(0x8fc7e8, 0x0a1f3a, 1.1));
 
     this.scene.add(this.screen.group, this.pads.group);
     this.scene.add(...this.hands.map((h) => h.group));
@@ -134,20 +139,36 @@ export class Stage {
     person.gaze += ((other ? Math.sign(other.group.position.x - person.group.position.x) : 0) - person.gaze) * 0.1;
   }
 
+  /** Whose eyes we look through. In a match their place in the circle is ours, in front, so they are not drawn. */
+  me = '';
+
   private showPeople(tMs: number) {
-    const n = this.people.size;
-    [...this.people.values()].forEach((person, i) => {
+    const people = [...this.people.values()];
+    const n = people.length;
+    const mine = people.findIndex((p) => p.person.id === this.me);
+    people.forEach((person, i) => {
       const { group } = person;
-      const gap = this.cast === 'match' ? Math.min(3.1, 8.5 / n) : Math.min(2.6, 7.4 / n);
-      const middle = this.cast === 'match' ? 0.05 : this.cast === 'dressing' ? -3.3 : 4.2;
-      const size = this.cast === 'match' ? 1 : this.cast === 'dressing' ? 1.3 : 1.1;
-      const x = middle + (i - (n - 1) / 2) * gap;
-      const z = Math.abs(i - (n - 1) / 2) * 0.35;
-      if (!group.visible) group.position.x = x;
-      group.visible = true;
-      group.position.set(group.position.x + (x - group.position.x) * 0.12, 0, z);
+      const to = new THREE.Vector3();
+      let turn = 0;
+      let size = 1;
+      if (this.cast === 'match') {
+        // Evenly around the middle, everybody in the same order whoever is looking. Alone, you see yourself across the circle.
+        const around = n === 1 ? Math.PI : (((i - mine + n) % n) / n) * Math.PI * 2;
+        to.set(-Math.sin(around) * CIRCLE.x, 0, CIRCLE.z + Math.cos(around) * CIRCLE.deep);
+        turn = Math.sin(around) * 0.55; // towards the middle, but their faces can still be seen
+      } else {
+        const dressing = this.cast === 'dressing';
+        to.set((dressing ? -3.3 : 4.2) + (i - (n - 1) / 2) * Math.min(2.6, 7.4 / n), 0, Math.abs(i - (n - 1) / 2) * 0.35);
+        size = dressing ? 1.3 : 1.1;
+        turn = -to.x * 0.035;
+      }
+      const fresh = group.userData.cast !== this.cast;
+      group.userData.cast = this.cast;
+      if (fresh) group.position.copy(to);
+      else group.position.lerp(to, 0.12);
+      group.rotation.y = turn;
       group.scale.setScalar(size);
-      group.rotation.y = -group.position.x * 0.035;
+      group.visible = this.cast !== 'match' || i !== mine || n === 1;
       person.render(tMs, this.calm, this.cast === 'match');
     });
   }
@@ -160,7 +181,7 @@ export class Stage {
     const at = [box.left - all.left, all.bottom - box.bottom, box.width, box.height] as const;
     const face = person.head.getWorldPosition(new THREE.Vector3());
     this.portrait.aspect = box.width / box.height;
-    this.portrait.position.copy(face).add(new THREE.Vector3(0.5, 0.15, 4.9));
+    this.portrait.position.copy(face).add(new THREE.Vector3(0.5, 0.15, 4.9).applyAxisAngle(new THREE.Vector3(0, 1, 0), person.group.rotation.y));
     this.portrait.lookAt(face.setY(face.y + 0.06));
     this.portrait.updateProjectionMatrix();
     const { renderer, scene } = this;
@@ -170,6 +191,8 @@ export class Stage {
     for (const part of hidden) part.visible = false;
     renderer.shadowMap.autoUpdate = false;
     person.posing(true);
+    const there = person.group.visible;
+    person.group.visible = true;
     renderer.setScissorTest(true);
     renderer.setScissor(...at);
     renderer.setViewport(...at);
@@ -179,18 +202,19 @@ export class Stage {
     renderer.shadowMap.autoUpdate = true;
     for (const part of hidden) part.visible = true;
     person.posing(false);
+    person.group.visible = there;
   }
 
-  /** Where the question ends on the page and how large things are there, for what the page shows around it. */
+  /** Where the answers begin on the page and how large things are there, for what the page shows around it. */
   private measure() {
     const at = (x: number, y: number) => {
       const v = new THREE.Vector3(x, y, 0).project(this.camera);
       return { x: ((v.x + 1) / 2) * this.canvas.clientWidth, y: ((1 - v.y) / 2) * this.canvas.clientHeight };
     };
-    const [corner, unit] = [at(BAR.x - BAR.w / 2, BAR.y - BAR.h / 2), at(1, 0).x - at(0, 0).x];
+    const [corner, unit] = [at(-8.2, 4.55), at(1, 0).x - at(0, 0).x];
     const { style } = document.documentElement;
-    style.setProperty('--under', `${corner.y + unit * 0.3}px`);
-    style.setProperty('--edge', `${corner.x - unit * 0.12}px`);
+    style.setProperty('--under', `${corner.y}px`);
+    style.setProperty('--edge', `${corner.x}px`);
     style.setProperty('--unit', `${unit}px`);
   }
 

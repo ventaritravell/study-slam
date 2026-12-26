@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { drawFlag, flagsReady } from './flags';
 import { COLOURS, NIGHT, PAPER, answerSize, drawAnswer, poster } from './label';
-import { BAR, COLUMN, PX, PY, TILE, tileIn, tileTop } from './tiles';
+import { COLUMN, DRUM, PX, PY, TILE, tileIn, tileTop } from './tiles';
 
 export type Tile = { label: string; flag?: string; number: number; tone: 'plain' | 'chosen' | 'right' | 'wrong' | 'dim' };
 /** What the big screen says. `time` is the share of the time left, or null when no clock is shown. */
@@ -14,17 +13,20 @@ export type BoardView = {
   star?: { name: string; colour: string };
 };
 
-/** The question bar, in dots. */
-const DOTS = 150;
-const WIDE = BAR.w * DOTS;
-const HIGH = BAR.h * DOTS;
-const CLOCK = BAR.w - 0.7;
+/** The picture of the question goes around the front half of the round screen. Its size in dots, and how much of it is easy to read. */
+const WIDE = 2400;
+const HIGH = 443;
+const ROOM = 1580;
+/** The clock runs along the bottom edge, this far to each side. */
+const CLOCK = 1;
+const CLOCK_STEPS = 120;
 const TEXT = '"Atkinson Hyperlegible Next Variable", system-ui, sans-serif';
 
-/** The question on top of the stage, and the answers in a column on the left. */
+/** The question on a round screen over the middle of the stage, and the answers in a column on the left. */
 export class Board {
   readonly group = new THREE.Group();
-  private bar = panel(BAR, WIDE, HIGH);
+  private drum = new THREE.Group();
+  private front = picture(WIDE, HIGH);
   private column = panel(COLUMN, PX, PY);
   private left: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private rail: THREE.Mesh;
@@ -34,20 +36,44 @@ export class Board {
   private count = 0;
 
   constructor() {
-    const edge = new THREE.Mesh(
-      new RoundedBoxGeometry(BAR.w + 0.24, BAR.h + 0.24, 0.3, 4, 0.14),
-      new THREE.MeshStandardMaterial({ color: 0x43b3af, emissive: 0x43b3af, emissiveIntensity: 0.35, roughness: 0.4 }),
+    const { r, h } = DRUM;
+    const front = new THREE.CylinderGeometry(r, r, h, 96, 1, true, -Math.PI / 2, Math.PI);
+    const uv = front.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++) {
+      // Letters get wider towards the sides, where the screen bends away, so they stay readable.
+      const angle = (uv.getX(i) - 0.5) * Math.PI;
+      uv.setX(i, 0.5 + 0.25 * Math.sin(angle) + angle / (2 * Math.PI));
+    }
+    const dark = new THREE.MeshBasicMaterial({ color: 0x08203a });
+    const teal = new THREE.MeshBasicMaterial({ color: 0x43b3af });
+    const ring = (radius: number, y: number, thick: number, paint: THREE.Material) => {
+      const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, thick, 10, 120), paint);
+      mesh.rotation.x = Math.PI / 2;
+      mesh.position.y = y;
+      return mesh;
+    };
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(r - 0.03, r - 0.03, h, 72), dark);
+    this.drum.add(
+      body, new THREE.Mesh(front, new THREE.MeshBasicMaterial({ map: this.front.map, toneMapped: false })),
+      ring(r, h / 2, 0.12, teal), ring(r, -h / 2, 0.12, teal),
+      ring(r * 0.62, -h / 2 - 0.02, 0.07, new THREE.MeshBasicMaterial({ color: 0xebd989 })),
     );
-    edge.position.z = -0.2;
-    const strip = (colour: number) =>
-      new THREE.Mesh(new THREE.PlaneGeometry(1, 0.11), new THREE.MeshBasicMaterial({ color: colour, toneMapped: false }));
-    this.rail = strip(0x1a4a78);
-    this.left = strip(0x43b3af);
-    this.rail.position.set(0, 0.16 - BAR.h / 2, 0.01);
-    this.left.position.set(0, 0.16 - BAR.h / 2, 0.02);
-    this.rail.scale.x = CLOCK;
-    this.bar.mesh.add(edge, this.rail, this.left);
-    this.group.add(this.bar.mesh, this.column.mesh);
+    for (const x of [-3, 3]) {
+      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 9), dark);
+      cable.position.set(x, h / 2 + 4.5, 0);
+      this.drum.add(cable);
+    }
+    const strip = (colour: number, out: number) => {
+      const mesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(r + out, r + out, 0.12, CLOCK_STEPS, 1, true, -CLOCK, CLOCK * 2), new THREE.MeshBasicMaterial({ color: colour, toneMapped: false }),
+      );
+      mesh.position.y = 0.32 - h / 2;
+      return mesh;
+    };
+    this.rail = strip(0x1a4a78, 0.02);
+    this.left = strip(0x43b3af, 0.04);
+    this.drum.add(this.rail, this.left);
+    this.group.add(this.drum, this.column.mesh);
     this.group.traverse((part) => (part.renderOrder = -2));
     this.group.visible = false;
   }
@@ -62,41 +88,41 @@ export class Board {
     this.count = view?.tiles.length ?? 0;
     this.grown += ((view ? 1 : 0) - this.grown) * (calm ? 1 : 0.16);
     this.group.visible = this.grown > 0.03;
-    this.bar.mesh.scale.y = Math.max(0.03, this.grown); // switches on like an old television
+    this.drum.position.set(0, DRUM.y + (1 - this.grown) * 5, DRUM.z); // comes down from the ceiling
     this.slid += ((this.count ? 1 : 0) - this.slid) * (calm ? 1 : 0.2);
     this.column.mesh.visible = this.slid > 0.02;
     this.column.mesh.position.x = COLUMN.x - (1 - this.slid) * 7;
     if (!view) return;
     this.rail.visible = this.left.visible = view.time !== null;
     const share = Math.max(0.001, view.time ?? 0);
-    this.left.scale.x = CLOCK * share;
-    this.left.position.x = (-CLOCK / 2) * (1 - share);
+    this.left.geometry.setDrawRange(0, Math.ceil(CLOCK_STEPS * share) * 6);
     this.left.material.color.setHex(share < 0.3 ? 0xebd989 : 0x43b3af);
     const { time: _, ...words } = view;
     const key = JSON.stringify(words) + flagsReady();
     if (key === this.drawn) return;
     this.drawn = key;
     this.paint(view);
-    this.bar.map.needsUpdate = true;
+    this.front.map.needsUpdate = true;
     if (view.tiles.length) this.column.map.needsUpdate = true; // the last ones are seen sliding out
   }
 
   private paint({ kicker, title, detail, mood, tiles, flag, star }: BoardView) {
-    const c = this.bar.pen;
+    const c = this.front.pen;
     c.fillStyle = '#071d36';
     c.fillRect(0, 0, WIDE, HIGH);
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillStyle = '#9fc3dc';
-    const shown = flag !== undefined && drawFlag(c, flag, 210, HIGH / 2 - 14, 312);
-    const [middle, room] = shown ? [(WIDE + 400) / 2, WIDE - 400 - 80] : [WIDE / 2, WIDE - 100];
-    fit(c, kicker, 34, 700, TEXT, room);
-    c.fillText(kicker, middle, 30);
+    const left = (WIDE - ROOM) / 2;
+    const shown = flag !== undefined && drawFlag(c, flag, left + 170, 200, 330);
+    const [middle, room] = shown ? [WIDE / 2 + 190, ROOM - 380] : [WIDE / 2, ROOM];
+    fit(c, kicker, 38, 700, TEXT, room);
+    c.fillText(kicker, middle, 48);
     // A bright name stands out only if the words around it do not shine too.
     c.fillStyle = star ? PAPER : mood === 'good' ? '#ebd989' : mood === 'bad' ? '#bcd3e6' : PAPER;
-    const lines = wrap(c, star ? title.replace(star.name, whole(star.name)) : title, room - 40, 2, 92, 160);
+    const lines = wrap(c, star ? title.replace(star.name, whole(star.name)) : title, room, 2, 104, 210);
     lines.rows.forEach((row, i) => {
-      const y = 140 + (i - (lines.rows.length - 1) / 2) * lines.size * 1.12;
+      const y = 196 + (i - (lines.rows.length - 1) / 2) * lines.size * 1.12;
       c.fillText(row, middle, y);
       const at = star ? row.indexOf(whole(star.name)) : -1;
       if (at < 0) return;
@@ -108,8 +134,8 @@ export class Board {
       c.restore();
     });
     c.fillStyle = PAPER;
-    fit(c, detail, 42, 650, TEXT, room);
-    c.fillText(detail, middle, 246);
+    fit(c, detail, 47, 650, TEXT, room);
+    c.fillText(detail, middle, 342);
     if (!tiles.length) return;
     const d = this.column.pen;
     d.clearRect(0, 0, PX, PY);
@@ -151,17 +177,22 @@ export class Board {
   }
 }
 
-/** A flat picture to paint on. */
-function panel(at: { x: number; y: number; w: number; h: number }, wide: number, high: number) {
+function picture(wide: number, high: number) {
   const canvas = document.createElement('canvas');
   canvas.width = wide;
   canvas.height = high;
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
+  return { map, pen: canvas.getContext('2d')! };
+}
+
+/** A flat picture to paint on. */
+function panel(at: { x: number; y: number; w: number; h: number }, wide: number, high: number) {
+  const { map, pen } = picture(wide, high);
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(at.w, at.h), new THREE.MeshBasicMaterial({ map, toneMapped: false, transparent: true }));
   mesh.position.set(at.x, at.y, 0);
-  return { mesh, map, pen: canvas.getContext('2d')! };
+  return { mesh, map, pen };
 }
 
 /** A name that is never broken over two lines. */
