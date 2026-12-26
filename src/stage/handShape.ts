@@ -1,21 +1,26 @@
 import { Vector3 } from 'three';
-import { FINGER_BONES, KNUCKLES, THUMB_BONES, WRIST_TO_THUMB } from '../hands/pose';
 
 /**
  * The shape of a right hand, sculpted from rounded bones melted together, like clay over a skeleton.
  * Wrist to middle knuckle is 1. x runs to the little finger, y to the fingertips, z out of the back.
  */
 
+/** A cartoon hand: wide palm, short round fingers. Only the angles come from the real hand, so any proportions work. */
+const KNUCKLES = [new Vector3(-0.43, 0.82, 0), new Vector3(-0.13, 0.92, 0.03), new Vector3(0.18, 0.88, 0.02), new Vector3(0.46, 0.74, -0.03)];
+const FINGER_BONES = [[0.36, 0.23, 0.22], [0.39, 0.25, 0.23], [0.36, 0.23, 0.22], [0.29, 0.19, 0.19]];
+const WRIST_TO_THUMB = new Vector3(-0.24, 0.2, -0.07);
+const THUMB_BONES = [0.44, 0.3, 0.26];
+
 /** The way the fingers point while the hand is being sculpted: spread, so they do not melt into each other. */
-export const REST_SPREADS = [-0.17, -0.03, 0.11, 0.28];
+export const REST_SPREADS = [-0.3, -0.09, 0.14, 0.4];
 export const REST_THUMB = [[-0.68, 0.7, -0.2], [-0.52, 0.84, -0.14], [-0.44, 0.89, -0.1]].map((d) => new Vector3(...d).normalize());
 
 /** Bones: 0 forearm, 1 palm, 2 to 4 thumb, then three for each finger from index to little. */
 export const THUMB = 2;
 export const FINGER = (f: number) => 5 + f * 3;
 
-const FINGER_RADII = [[0.132, 0.119, 0.106, 0.087], [0.134, 0.122, 0.108, 0.089], [0.129, 0.116, 0.102, 0.085], [0.113, 0.1, 0.089, 0.074]];
-const THUMB_RADII = [0.18, 0.142, 0.13, 0.1];
+const FINGER_RADII = [[0.155, 0.158, 0.155, 0.146], [0.158, 0.162, 0.158, 0.149], [0.155, 0.158, 0.154, 0.144], [0.14, 0.142, 0.138, 0.128]];
+const THUMB_RADII = [0.23, 0.185, 0.175, 0.162];
 
 type Capsule = { a: Vector3; b: Vector3; ra: number; rb: number };
 type Chain = { joints: Vector3[]; parts: Capsule[] };
@@ -36,11 +41,11 @@ export const THUMB_CHAIN = chain(WRIST_TO_THUMB, REST_THUMB, THUMB_BONES, THUMB_
 
 const cap = (a: number[], b: number[], ra: number, rb: number): Capsule => ({ a: new Vector3(...a), b: new Vector3(...b), ra, rb });
 const PALM: Capsule[] = [
-  ...KNUCKLES.map((k, f) => cap([-0.13 + f * 0.085, 0.06, 0], [k.x, k.y - 0.02, k.z - 0.02], 0.15, [0.135, 0.138, 0.13, 0.115][f])),
-  cap([-0.17, 0.22, -0.09], [-0.3, 0.52, -0.12], 0.13, 0.12), // the pad below the thumb
-  cap([0.22, 0.16, -0.08], [0.31, 0.6, -0.09], 0.13, 0.11), // the pad below the little finger
+  ...KNUCKLES.map((k, f) => cap([-0.13 + f * 0.09, 0.1, 0], [k.x * 0.96, k.y - 0.08, k.z - 0.02], 0.2, [0.18, 0.19, 0.185, 0.17][f])),
+  cap([-0.2, 0.26, -0.1], [-0.36, 0.5, -0.13], 0.19, 0.17), // the pad below the thumb
+  cap([0.24, 0.22, -0.08], [0.36, 0.52, -0.08], 0.17, 0.16), // the pad below the little finger
 ];
-const ARM: Capsule[] = [-1, 0, 1].map((side) => cap([side * 0.11, 0.08, 0], [side * 0.15, -1.05, 0], 0.158, 0.225));
+const ARM: Capsule[] = [-1, 1].map((side) => cap([side * 0.13, 0.08, 0], [side * 0.13, -1.05, 0], 0.2, 0.225));
 
 function toCapsule(x: number, y: number, z: number, { a, b, ra, rb }: Capsule) {
   const [bx, by, bz] = [b.x - a.x, b.y - a.y, b.z - a.z];
@@ -55,38 +60,30 @@ function melt(a: number, b: number, k: number) {
 }
 
 const toChain = (x: number, y: number, z: number, c: Chain) =>
-  melt(melt(toCapsule(x, y, z, c.parts[0]), toCapsule(x, y, z, c.parts[1]), 0.04), toCapsule(x, y, z, c.parts[2]), 0.04);
+  melt(melt(toCapsule(x, y, z, c.parts[0]), toCapsule(x, y, z, c.parts[1]), 0.02), toCapsule(x, y, z, c.parts[2]), 0.02);
 
 function toPalm(x: number, y: number, z: number) {
   let d = 9;
-  for (const c of PALM) d = melt(d, toCapsule(x, y, z, c), 0.14);
+  for (const c of PALM) d = melt(d, toCapsule(x, y, z, c), 0.2);
   return d;
 }
 
 /** Distance to the skin, negative inside. */
 function distance(x: number, y: number, z: number) {
-  const hand = melt(toPalm(x, y, z), melt(melt(toCapsule(x, y, z, ARM[0]), toCapsule(x, y, z, ARM[2]), 0.2), toCapsule(x, y, z, ARM[1]), 0.12), 0.2);
-  let d = melt(hand, toChain(x, y, z, THUMB_CHAIN), 0.17);
-  for (const c of FINGER_CHAINS) {
-    // Fingers melt into the palm but never into each other.
-    d = Math.min(d, melt(hand, toChain(x, y, z, c), 0.09));
-    // Joints stand out a little, more so on the back.
-    for (let j = 0; j < 3; j++) {
-      const { x: jx, y: jy, z: jz } = c.joints[j];
-      const bump = Math.hypot(x - jx, (y - jy) * 0.8, z - jz - (j ? 0.014 : 0.03)) - [0.112, 0.106, 0.092][j] * (c === FINGER_CHAINS[3] ? 0.84 : 1);
-      if (bump < 0.12) d = melt(d, bump, 0.05);
-    }
-  }
+  const arm = melt(toCapsule(x, y, z, ARM[0]), toCapsule(x, y, z, ARM[1]), 0.25);
+  const hand = melt(toPalm(x, y, z), arm, 0.16);
+  let d = melt(hand, toChain(x, y, z, THUMB_CHAIN), 0.22);
+  // Fingers melt into the palm but never into each other.
+  for (const c of FINGER_CHAINS) d = Math.min(d, melt(hand, toChain(x, y, z, c), 0.1));
   return d;
 }
 
-const LOW = [-1.2, -1.0, -0.42];
-const HIGH = [0.86, 2.2, 0.36];
+const LOW = [-1.45, -1.0, -0.52];
+const HIGH = [1.1, 2.05, 0.42];
 
 export type HandShape = {
   positions: Float32Array;
   normals: Float32Array;
-  uvs: Float32Array;
   colors: Float32Array;
   bones: Uint16Array;
   weights: Float32Array;
@@ -94,7 +91,7 @@ export type HandShape = {
 };
 
 /** Turns the clay into a mesh: one point in every small cube the skin passes through. */
-export function sculptHand(cell = 0.026): HandShape {
+export function sculptHand(cell = 0.03): HandShape {
   const [nx, ny, nz] = LOW.map((low, i) => Math.ceil((HIGH[i] - low) / cell) + 1);
   const at = (i: number, j: number, k: number) => i + nx * (j + ny * k);
   const field = new Float32Array(nx * ny * nz);
@@ -147,15 +144,14 @@ export function sculptHand(cell = 0.026): HandShape {
 
   const count = places.length / 3;
   const shape: HandShape = {
-    positions: new Float32Array(places), normals: new Float32Array(count * 3), uvs: new Float32Array(count * 2),
+    positions: new Float32Array(places), normals: new Float32Array(count * 3),
     colors: new Float32Array(count * 3), bones: new Uint16Array(count * 4), weights: new Float32Array(count * 4), index,
   };
   for (let n = 0; n < count; n++) {
     const [x, y, z] = places.slice(n * 3, n * 3 + 3);
     const normal = slope(x, y, z);
     shape.normals.set(normal, n * 3);
-    shape.uvs.set(toUv(x, y), n * 2);
-    shape.colors.set(tint(x, y, z, normal[2]), n * 3);
+    shape.colors.set(tint(x, y, z), n * 3);
     const strongest = boneWeights(x, y, z).map((w, bone) => ({ w, bone })).sort((a, b) => b.w - a.w).slice(0, 4);
     const total = strongest.reduce((sum, { w }) => sum + w, 0);
     strongest.forEach(({ w, bone }, i) => {
@@ -165,8 +161,6 @@ export function sculptHand(cell = 0.026): HandShape {
   }
   return shape;
 }
-
-export const toUv = (x: number, y: number) => [(x - LOW[0]) / (HIGH[0] - LOW[0]), (y - LOW[1]) / (HIGH[1] - LOW[1])];
 
 function slope(x: number, y: number, z: number): [number, number, number] {
   const e = 0.004;
@@ -216,15 +210,12 @@ function boneWeights(x: number, y: number, z: number): number[] {
   return mixed;
 }
 
-/** Warmer over the joints and fingertips, paler on the palm side: multiplies the skin colour. */
-function tint(x: number, y: number, z: number, facing: number): [number, number, number] {
+/** A blush towards the fingertips, as soft clay has. Multiplies the skin colour. */
+function tint(x: number, y: number, z: number): [number, number, number] {
   let warm = 0;
-  for (const c of [...FINGER_CHAINS, THUMB_CHAIN])
-    c.joints.forEach((j, i) => {
-      if (c === THUMB_CHAIN && i === 0) return;
-      const d = Math.hypot(x - j.x, y - j.y, z - j.z);
-      warm = Math.max(warm, (i === 3 ? 0.9 : 0.6) * (1 - smooth(0.05, i === 3 ? 0.24 : 0.19, d)));
-    });
-  const pale = smooth(0.2, -0.7, facing);
-  return [1 + 0.05 * pale, 1 - 0.2 * warm + 0.05 * pale, 1 - 0.24 * warm + 0.03 * pale];
+  for (const c of [...FINGER_CHAINS, THUMB_CHAIN]) {
+    const { x: jx, y: jy, z: jz } = c.joints[3];
+    warm = Math.max(warm, 1 - smooth(0.05, 0.42, Math.hypot(x - jx, y - jy, z - jz)));
+  }
+  return [1, 1 - 0.13 * warm, 1 - 0.15 * warm];
 }

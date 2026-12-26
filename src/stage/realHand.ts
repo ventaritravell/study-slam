@@ -1,35 +1,46 @@
 import * as THREE from 'three';
-import { FINGER_BONES, KNUCKLES, jointTurns, poseFromCurls, type HandPose } from '../hands/pose';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { CHOICES, DEFAULT, type Character } from '../character';
+import { jointTurns, poseFromCurls, type HandPose } from '../hands/pose';
 import type { HandState } from '../hands/types';
-import { FINGER, FINGER_CHAINS, REST_SPREADS, REST_THUMB, THUMB, THUMB_CHAIN, sculptHand, toUv } from './handShape';
+import { FINGER, FINGER_CHAINS, REST_SPREADS, REST_THUMB, THUMB, THUMB_CHAIN, sculptHand } from './handShape';
 
-const SCALE = 1.22; // stage units from wrist to middle knuckle
-const SKIN = 0xdba27e;
-const NAIL = 0xe8ab8e;
-const TEAL = 0x43b3af;
+const SCALE = 1.26; // stage units from wrist to middle knuckle
 const FOLLOW = 0.55; // share of the way to the newest camera picture, each time we draw
 const WRIST_BEND = 1.15; // radians the forearm may differ from the hand
 const SHOULDER = new THREE.Vector3(5, -7.4, 3);
+const HEM = 0.78; // where the sleeve starts, below the wrist
 const Y = new THREE.Vector3(0, 1, 0);
+const Z = new THREE.Vector3(0, 0, 1);
+const OUTLINE = 0x45107a;
 
-let shared: { skin: THREE.BufferGeometry; relief: THREE.Texture } | null = null;
+let sharedSkin: THREE.BufferGeometry | null = null;
 
-/** A lifelike hand and arm. Every joint follows the player's own hand, the wrist included. */
+const fading = <T extends THREE.Material>(m: T) => {
+  m.alphaHash = true;
+  return m;
+};
+
+/** A chubby cartoon hand and arm that moves like the player's own: every finger joint and the wrist. */
 export class RealHand {
   readonly group = new THREE.Group();
   size = 1;
   opacity = 0;
   private hand = new THREE.Group();
   private bones: THREE.Bone[] = [];
-  private skin = new THREE.MeshPhysicalMaterial({
-    color: SKIN, vertexColors: true, roughness: 0.52, bumpScale: 1.6, alphaHash: true,
-    sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xff8a66),
-  });
-  private nails = new THREE.MeshPhysicalMaterial({ color: NAIL, roughness: 0.28, clearcoat: 0.5, clearcoatRoughness: 0.3, alphaHash: true });
-  private cloth = new THREE.MeshStandardMaterial({ map: stripes(), roughness: 0.85, alphaHash: true });
-  private longCloth = new THREE.MeshStandardMaterial({ map: stripes(2.75), roughness: 0.85, alphaHash: true });
-  private plain = new THREE.MeshStandardMaterial({ color: 0x1f6f86, roughness: 0.85, alphaHash: true });
-  private hem = new THREE.MeshStandardMaterial({ color: TEAL, roughness: 0.75, alphaHash: true });
+  private rim = { value: new THREE.Color() };
+  /** Colour of the arm that shows between the glove and the sleeve. */
+  private arm = { value: new THREE.Color() };
+  private skin = fading(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.46, clearcoat: 0.18, clearcoatRoughness: 0.5 }));
+  private rolled = fading(new THREE.MeshPhysicalMaterial({ roughness: 0.5 }));
+  private outline = fading(new THREE.MeshBasicMaterial({ color: OUTLINE, side: THREE.BackSide }));
+  private cloth = fading(new THREE.MeshStandardMaterial({ roughness: 0.85 }));
+  private longCloth = fading(new THREE.MeshStandardMaterial({ roughness: 0.85 }));
+  private plain = fading(new THREE.MeshStandardMaterial({ roughness: 0.85 }));
+  private hem = fading(new THREE.MeshStandardMaterial({ roughness: 0.7 }));
+  private others: THREE.Material[] = [];
+  private gloveParts: THREE.Object3D[] = [];
+  private objects = new Map<Character['object'], { parts: THREE.Object3D[]; band?: THREE.Object3D }>();
   private cuff: THREE.Mesh;
   private lower: THREE.Mesh;
   private upper: THREE.Mesh;
@@ -46,8 +57,6 @@ export class RealHand {
     this.angles = open.fingers.map((f) => [...f]);
     this.thumb = open.thumb.map((d) => new THREE.Vector3(...d));
 
-    shared ??= { skin: skinGeometry(), relief: relief() };
-    this.skin.bumpMap = shared.relief;
     const parents = [-1, 0, 1, 2, 3, ...[0, 1, 2, 3].flatMap((f) => [1, FINGER(f), FINGER(f) + 1])];
     const places = [new THREE.Vector3(), new THREE.Vector3(), ...[THUMB_CHAIN, ...FINGER_CHAINS].flatMap((c) => c.joints.slice(0, 3))];
     parents.forEach((parent, i) => {
@@ -59,52 +68,159 @@ export class RealHand {
       }
       this.bones.push(bone);
     });
-    const mesh = new THREE.SkinnedMesh(shared.skin, this.skin);
+    sharedSkin ??= skinGeometry();
+    const mesh = new THREE.SkinnedMesh(sharedSkin, this.skin);
     mesh.add(this.bones[0]);
     mesh.updateMatrixWorld(true);
-    mesh.bind(new THREE.Skeleton(this.bones));
+    const skeleton = new THREE.Skeleton(this.bones);
+    mesh.bind(skeleton);
     mesh.frustumCulled = false;
-    this.hand.add(mesh);
-    this.addNails();
+    // The drawn line around the glove: the same hand, slightly larger, seen from the inside.
+    const line = new THREE.SkinnedMesh(sharedSkin, this.outline);
+    line.bind(skeleton, mesh.bindMatrix);
+    line.frustumCulled = false;
+    this.hand.add(mesh, line);
+    this.gloveParts.push(line);
 
-    this.cuff = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.075, 14, 36), this.hem);
-    this.lower = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.42, 1, 32), this.cloth);
+    this.skin.onBeforeCompile = this.rolled.onBeforeCompile = (shader) => {
+      shader.uniforms.rim = this.rim;
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rim;').replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        float edge = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.2);
+        totalEmissiveRadiance += edge * rim;`,
+      );
+    };
+    const glowing = this.skin.onBeforeCompile;
+    this.skin.onBeforeCompile = (shader, renderer) => {
+      glowing.call(this.skin, shader, renderer);
+      shader.uniforms.arm = this.arm;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float down;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\ndown = position.y;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 arm;\nvarying float down;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\nif (down < -0.36) diffuseColor.rgb = arm;');
+    };
+    this.outline.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <begin_vertex>', 'vec3 transformed = position + normal * 0.03;')
+        // Kept a little behind the hand, so it never shows through where fingers touch.
+        .replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z += 0.0004 * gl_Position.w;');
+    };
+
+    this.addCuff();
+    this.addObjects();
+
+    this.cuff = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.09, 16, 40), this.hem);
+    this.lower = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.44, 1, 32), this.cloth);
     this.upper = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.62, 1, 32), this.longCloth);
     this.elbow = new THREE.Mesh(new THREE.SphereGeometry(0.61, 28, 18), this.plain);
     this.group.add(this.hand, this.cuff, this.lower, this.upper, this.elbow);
     this.group.traverse((o) => (o.castShadow = o.receiveShadow = true));
+    for (const part of this.gloveParts) part.castShadow = part.receiveShadow = false;
     this.group.visible = false;
+    this.wear(DEFAULT);
   }
 
-  private addNails() {
-    const shape = new THREE.SphereGeometry(1, 20, 14);
-    const add = (bone: number, along: THREE.Vector3, out: THREE.Vector3, at: number, radius: number, width: number) => {
-      const nail = new THREE.Mesh(shape, this.nails);
-      nail.scale.set(width, width * 1.3, 0.02);
-      const side = new THREE.Vector3().crossVectors(along, out).normalize();
-      nail.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, new THREE.Vector3().crossVectors(side, along)));
-      nail.rotateX(-0.1);
-      nail.position.copy(along).multiplyScalar(at).addScaledVector(out, radius);
-      this.bones[bone].add(nail);
+  /** The rolled edge of the glove. It sits on the forearm, so the wrist bends above it. */
+  private addCuff() {
+    const profile = [[0.3, 0.06], [0.37, 0.07], [0.42, 0.02], [0.44, -0.12], [0.47, -0.28], [0.46, -0.36], [0.4, -0.39], [0.34, -0.36]];
+    const shape = new THREE.LatheGeometry(new THREE.SplineCurve(profile.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(28).reverse(), 48);
+    const roll = new THREE.Mesh(shape, this.rolled);
+    const line = new THREE.Mesh(shape, this.outline);
+    for (const part of [roll, line]) {
+      part.position.y = -0.08;
+      part.scale.set(1, 1, 0.84);
+      this.bones[0].add(part);
+      this.gloveParts.push(part);
+    }
+  }
+
+  private addObjects() {
+    const paint = <T extends THREE.Material>(m: T) => {
+      this.others.push(fading(m));
+      return m;
     };
-    KNUCKLES.forEach((_, f) => {
-      const along = new THREE.Vector3(Math.sin(REST_SPREADS[f]), Math.cos(REST_SPREADS[f]), 0);
-      const small = f === 3 ? 0.84 : 1;
-      add(FINGER(f) + 2, along, new THREE.Vector3(0, 0, 1), FINGER_BONES[f][2] * 0.5, 0.088 * small, 0.06 * small);
-    });
-    const along = REST_THUMB[2];
-    const out = new THREE.Vector3(-0.45, 0, 0.9).projectOnPlane(along).normalize();
-    add(THUMB + 2, along, out, 0.15, 0.108, 0.076);
+    const dark = paint(new THREE.MeshStandardMaterial({ color: 0x10233f, roughness: 0.4 }));
+    const light = paint(new THREE.MeshBasicMaterial({ color: 0x5ff2e6, toneMapped: false }));
+    const gold = paint(new THREE.MeshStandardMaterial({ color: 0xf2c84b, roughness: 0.25, metalness: 0.55, emissive: 0x6b4a00, emissiveIntensity: 0.4 }));
+    const add = (bone: number, shape: THREE.BufferGeometry, material: THREE.Material, at: number[], turn = [0, 0, 0], into?: THREE.Object3D) => {
+      const mesh = new THREE.Mesh(shape, material);
+      mesh.position.set(at[0], at[1], at[2]);
+      mesh.rotation.set(turn[0], turn[1], turn[2]);
+      (into ?? this.bones[bone]).add(mesh);
+      return mesh;
+    };
+
+    const watch = new THREE.Group();
+    const strap = add(0, new THREE.TorusGeometry(0.33, 0.065, 14, 44), dark, [0, 0, 0], [Math.PI / 2, 0, 0], watch);
+    strap.scale.set(1, 0.72, 2);
+    add(0, new RoundedBoxGeometry(0.42, 0.32, 0.13, 4, 0.06), gold, [0, 0, 0.27], [0, 0, 0], watch);
+    add(0, new RoundedBoxGeometry(0.31, 0.21, 0.04, 3, 0.018), light, [0, 0, 0.33], [0, 0, 0], watch);
+
+    const beads = new THREE.Group();
+    const colours = [0xebd989, 0x43b3af, 0xff9cc8, 0x9b82f5, 0xffffff].map((color) => paint(new THREE.MeshPhysicalMaterial({ color, roughness: 0.25, clearcoat: 0.6 })));
+    const bead = new THREE.SphereGeometry(0.07, 16, 12);
+    for (const [row, y] of [0.07, -0.08].entries())
+      for (let i = 0; i < 16; i++) {
+        const a = ((i + row / 2) / 16) * Math.PI * 2;
+        add(0, bead, colours[(i + row * 2) % 5], [Math.cos(a) * 0.36, y, Math.sin(a) * 0.27], [0, 0, 0], beads);
+      }
+    this.bones[0].add(watch, beads);
+
+    const along = new THREE.Vector3(Math.sin(REST_SPREADS[1]), Math.cos(REST_SPREADS[1]), 0);
+    const ring = new THREE.Group();
+    ring.position.copy(along).multiplyScalar(0.2);
+    ring.quaternion.setFromUnitVectors(Y, along);
+    add(0, new THREE.TorusGeometry(0.168, 0.032, 14, 36), gold, [0, 0, 0], [Math.PI / 2, 0, 0], ring);
+    add(0, new THREE.OctahedronGeometry(0.085), light, [0, 0, 0.21], [0, 0, 0], ring);
+    this.bones[FINGER(1)].add(ring);
+
+    const bolt = new THREE.Shape([[0.05, 0.27], [-0.16, -0.04], [-0.02, -0.04], [-0.06, -0.27], [0.16, 0.07], [0.02, 0.07]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const badge = add(1, new THREE.CylinderGeometry(0.31, 0.33, 0.08, 40), dark, [0.02, 0.5, 0.25], [Math.PI / 2 - 0.05, 0, 0]);
+    const flash = add(1, new THREE.ExtrudeGeometry(bolt, { depth: 0.03, bevelSize: 0.01, bevelThickness: 0.01 }), light, [0.02, 0.5, 0.285], [-0.05, 0, 0]);
+
+    this.objects.set('watch', { parts: [watch], band: watch });
+    this.objects.set('beads', { parts: [beads], band: beads });
+    this.objects.set('ring', { parts: [ring] });
+    this.objects.set('bolt', { parts: [badge, flash] });
+  }
+
+  wear({ hand, skin, glove, clothes, object }: Character) {
+    const gloved = hand === 'glove';
+    const colour = new THREE.Color(gloved ? CHOICES.glove[glove].color : CHOICES.skin[skin].color);
+    this.skin.color.copy(colour);
+    this.arm.value.set(CHOICES.skin[skin].color);
+    this.rolled.color.copy(colour);
+    this.skin.vertexColors = !gloved;
+    this.skin.needsUpdate = true;
+    this.skin.roughness = gloved ? 0.62 : 0.46;
+    // A glove shades towards violet at its edges; skin glows warm, more so when it is light.
+    if (gloved) this.rim.value.set(0x8a5cff).multiplyScalar(0.5);
+    else this.rim.value.copy(colour).lerp(new THREE.Color(0xff7a3c), 0.45).multiplyScalar(0.5);
+    for (const part of this.gloveParts) part.visible = gloved;
+    for (const [name, { parts, band }] of this.objects) {
+      for (const part of parts) part.visible = name === object;
+      if (band) band.position.y = gloved ? -0.6 : -0.34;
+    }
+    const look = CLOTHES[clothes];
+    this.cloth.map = look.near;
+    this.longCloth.map = look.far;
+    this.plain.color.set(look.colour);
+    this.hem.color.set(look.hem);
+    this.hem.emissive.set(look.glows ? look.hem : 0);
+    for (const m of [this.cloth, this.longCloth]) m.needsUpdate = true;
   }
 
   /** `at` is the middle of the palm. `punch` is 0..1: how far into a slam the hand is. */
-  draw(state: HandState, at: THREE.Vector3, punch: number, small: boolean) {
+  draw(state: HandState, at: THREE.Vector3, punch: number, size: number) {
     this.opacity += ((state.visible ? 1 : 0) - this.opacity) * 0.2;
     if (state.visible && this.opacity > 0.95) this.opacity = 1;
     this.group.visible = this.opacity > 0.01;
     if (!this.group.visible) return;
-    for (const m of [this.skin, this.nails, this.cloth, this.longCloth, this.plain, this.hem]) m.opacity = this.opacity;
-    this.size += ((small ? 0.74 : 1) - this.size) * 0.15;
+    for (const m of [this.skin, this.rolled, this.outline, this.cloth, this.longCloth, this.plain, this.hem, ...this.others]) m.opacity = this.opacity;
+    this.size += (size - this.size) * 0.15;
 
     if (state.visible) this.follow(state.pose ?? poseFromCurls(state.fingers), state.pose !== null);
     this.bend();
@@ -114,7 +230,7 @@ export class RealHand {
   /** Moves every joint most of the way to where the camera last saw it. */
   private follow(pose: HandPose, real: boolean) {
     const k = real ? FOLLOW : 0.3;
-    this.left = pose.left;
+    if (real) this.left = pose.left;
     pose.fingers.forEach((want, f) => want.forEach((v, j) => (this.angles[f][j] += (v - this.angles[f][j]) * k)));
     pose.thumb.forEach((want, j) => this.thumb[j].lerp(new THREE.Vector3(...want), k).normalize());
     // Without a camera the hand leans back a little, as a raised hand does.
@@ -131,7 +247,7 @@ export class RealHand {
       });
     };
     this.angles.forEach((angles, f) => {
-      const rest = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), REST_SPREADS[f]);
+      const rest = new THREE.Quaternion().setFromAxisAngle(Z, REST_SPREADS[f]);
       const total = new THREE.Quaternion();
       chain(FINGER(f), jointTurns(angles).map((turn) => total.multiply(turn).clone().multiply(rest)));
     });
@@ -148,33 +264,28 @@ export class RealHand {
 
     // The camera sees no elbow. The forearm points at the shoulder, as far as a wrist can bend.
     const shoulder = mirror(SHOULDER.clone());
-    const wanted = mirror(shoulder.clone().sub(wrist).normalize());
+    const down = mirror(shoulder.clone().sub(wrist).normalize());
     const straight = new THREE.Vector3(0, -1, 0).applyQuaternion(palm);
-    const apart = straight.angleTo(wanted);
-    const down = apart > WRIST_BEND ? straight.clone().applyQuaternion(partOf(straight, wanted, WRIST_BEND / apart)) : wanted;
-    const forearm = new THREE.Quaternion().setFromUnitVectors(straight, down).multiply(palm);
+    const apart = straight.angleTo(down);
+    const bend = new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(straight, down), Math.min(1, WRIST_BEND / Math.max(apart, 1e-6)));
+    const forearm = bend.clone().multiply(palm);
 
     this.bones[0].quaternion.copy(forearm);
     this.bones[1].quaternion.copy(forearm.clone().invert().multiply(palm));
     this.hand.position.copy(wrist);
     this.hand.scale.set(scale * side, scale, scale);
 
-    const way = mirror(down.clone());
-    const hem = wrist.clone().addScaledVector(way, 0.72 * scale);
+    const way = mirror(straight.applyQuaternion(bend));
+    const hem = wrist.clone().addScaledVector(way, HEM * scale);
     const elbow = wrist.clone().addScaledVector(way, 3.1 * scale);
     this.cuff.position.copy(hem);
-    this.cuff.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), way);
+    this.cuff.quaternion.setFromUnitVectors(Z, way);
     this.cuff.scale.setScalar(scale);
     this.elbow.position.copy(elbow);
     this.elbow.scale.setScalar(scale);
     between(this.lower, elbow, hem, scale);
-    between(this.upper, shoulder, elbow, scale);
+    between(this.upper, shoulder.lerp(elbow, -1.2), elbow, scale); // on past the shoulder, out of the picture
   }
-}
-
-/** Part of the turn from one direction to another. */
-function partOf(from: THREE.Vector3, to: THREE.Vector3, share: number) {
-  return new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(from, to), share);
 }
 
 /** Stretches a sleeve from its wide end to its narrow end. */
@@ -186,11 +297,10 @@ function between(sleeve: THREE.Mesh, wide: THREE.Vector3, narrow: THREE.Vector3,
 }
 
 function skinGeometry() {
-  const { positions, normals, uvs, colors, bones, weights, index } = sculptHand();
+  const { positions, normals, colors, bones, weights, index } = sculptHand();
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   g.setAttribute('skinIndex', new THREE.BufferAttribute(bones, 4));
   g.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
@@ -198,64 +308,40 @@ function skinGeometry() {
   return g;
 }
 
-/** Fine relief for the skin: pores, creases over the joints and faint tendons on the back. */
-function relief() {
-  const canvas = document.createElement('canvas');
-  const [w, h] = [(canvas.width = 1024), (canvas.height = 1600)];
-  const c = canvas.getContext('2d')!;
-  c.fillStyle = '#808080';
-  c.fillRect(0, 0, w, h);
-  const spot = (p: THREE.Vector3) => {
-    const [u, v] = toUv(p.x, p.y);
-    return [u * w, (1 - v) * h];
-  };
-  for (let i = 0; i < 26000; i++) {
-    c.fillStyle = Math.random() < 0.5 ? '#00000012' : '#ffffff12';
-    const r = 1 + Math.random() * 3;
-    c.fillRect(Math.random() * w, Math.random() * h, r, r);
-  }
-  c.lineCap = 'round';
-  c.filter = 'blur(6px)';
-  c.strokeStyle = '#ffffff30';
-  c.lineWidth = 16;
-  FINGER_CHAINS.forEach(({ joints }, f) => {
-    c.beginPath();
-    c.moveTo(...(spot(new THREE.Vector3(-0.1 + f * 0.07, 0.2, 0)) as [number, number]));
-    c.lineTo(...(spot(joints[0]) as [number, number]));
-    c.stroke();
-  });
-  c.filter = 'blur(1px)';
-  for (const { joints } of [...FINGER_CHAINS, THUMB_CHAIN])
-    for (const j of [1, 2]) {
-      const way = joints[j + 1].clone().sub(joints[j]).normalize();
-      const across = new THREE.Vector3(way.y, -way.x, 0);
-      for (const [n, shift] of [-0.045, -0.02, 0.004, 0.03].entries()) {
-        const middle = joints[j].clone().addScaledVector(way, shift);
-        const width = 0.075 - Math.abs(n - 1.5) * 0.012;
-        c.strokeStyle = j === 1 ? '#0000006e' : '#00000050';
-        c.lineWidth = 3;
-        c.beginPath();
-        c.moveTo(...(spot(middle.clone().addScaledVector(across, -width)) as [number, number]));
-        const [bx, by] = spot(middle.clone().addScaledVector(way, n < 2 ? -0.02 : 0.02));
-        const [ex, ey] = spot(middle.clone().addScaledVector(across, width));
-        c.quadraticCurveTo(bx, by, ex, ey);
-        c.stroke();
-      }
-    }
-  const map = new THREE.CanvasTexture(canvas);
-  map.anisotropy = 4;
-  return map;
-}
+type Paint = (colour: string, x: number, y: number, w: number, h: number) => void;
+type Clothes = { colour: string; hem: string; glows?: boolean; near: THREE.Texture; far: THREE.Texture };
 
-function stripes(repeat = 1) {
+/** `forearm` paints the part near the hand, whose end is at the top of the picture's lower edge (y = 256). */
+const clothes = (colour: string, hem: string, forearm: (p: Paint) => void, upper = forearm, repeat = 1, glows = false): Clothes => ({
+  colour, hem, glows, near: cloth(colour, forearm, 1), far: cloth(colour, upper, repeat),
+});
+
+const CLOTHES: Record<Character['clothes'], Clothes> = {
+  stripes: clothes('#1f6f86', '#43b3af', (p) => [0, 64, 128, 192].forEach((y) => p('#43b3af', 0, y, 256, 32)), undefined, 2.75),
+  varsity: clothes('#1b4a72', '#ebd989', (p) => {
+    p('#ebd989', 0, 176, 256, 26);
+    p('#ebd989', 0, 214, 256, 10);
+  }, () => {}),
+  hoodie: clothes('#6d5bd0', '#5746b4', (p) => {
+    for (const x of [40, 168]) p('#ff9cc8', x, 0, 14, 256);
+  }),
+  space: clothes('#e4ebf5', '#5ff2e6', (p) => {
+    p('#9fb2cc', 0, 150, 256, 10);
+    p('#9fb2cc', 0, 60, 256, 10);
+    p('#f28c38', 0, 90, 256, 30);
+  }, (p) => p('#9fb2cc', 0, 60, 256, 6), 1, true),
+};
+
+function cloth(colour: string, draw: (p: Paint) => void, repeat: number) {
   const canvas = document.createElement('canvas');
-  canvas.width = 8;
-  canvas.height = 256;
+  canvas.width = canvas.height = 256;
   const c = canvas.getContext('2d')!;
-  c.fillStyle = '#1f6f86';
-  c.fillRect(0, 0, 8, 256);
-  c.fillStyle = '#43b3af';
-  for (let y = 0; y < 256; y += 64) c.fillRect(0, y, 8, 32);
+  const paint: Paint = (fill, x, y, w, h) => {
+    c.fillStyle = fill;
+    c.fillRect(x, y, w, h);
+  };
+  paint(colour, 0, 0, 256, 256);
+  draw(paint);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapT = THREE.RepeatWrapping;

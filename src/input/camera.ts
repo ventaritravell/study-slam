@@ -95,6 +95,7 @@ async function loadTracker() {
     baseOptions: { modelAssetPath: MODEL, delegate },
     runningMode: 'VIDEO' as const,
     numHands: 2,
+    minHandDetectionConfidence: 0.35, // a second hand is often missed at the usual 0.5
     minTrackingConfidence: 0.4,
   });
   const wasm = { wasmLoaderPath, wasmBinaryPath };

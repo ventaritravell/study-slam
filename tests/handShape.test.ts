@@ -15,7 +15,7 @@ it.each([['thumb', THUMB_CHAIN, THUMB], ...FINGER_CHAINS.map((c, f) => ['finger 
   (_, chain, first) => {
     for (const j of [2, 3]) {
       const { x, y, z } = chain.joints[j];
-      const points = near(x, y, z, 0.14);
+      const points = near(x, y, z, 0.19);
       expect(points.length).toBeGreaterThan(5);
       for (const n of points) expect(pull(n, first)).toBeGreaterThan(0.93);
     }

@@ -1,12 +1,15 @@
 import '@fontsource/bowlby-one';
 import '@fontsource-variable/atkinson-hyperlegible-next';
 import './style.css';
+import { loadCharacter, saveCharacter } from './character';
+import { characterPanel } from './characterPanel';
 import { GoNoGo } from './goNoGo';
 import { BothHands, clearestSign } from './hands/both';
 import { NO_HAND, type HandState } from './hands/types';
 import { t, type Key, type Lang } from './i18n';
 import type { CameraInput } from './input/camera';
 import { cameraProblem } from './input/cameraProblem';
+import { Dwell } from './input/dwell';
 import { MouseInput } from './input/mouse';
 import { loadRecords, saveRecords } from './match/ghost';
 import { MatchScene } from './match/scene';
@@ -35,6 +38,16 @@ $('#ui').innerHTML = `
       <button class="button quiet" id="mouse" data-t="useMouse"></button>
     </div>
   </section>
+  <section class="character" hidden>
+    <h2 data-t="character"></h2>
+    <p class="how"></p>
+    <div class="rows"></div>
+    <div class="actions">
+      <button class="button" id="ready" data-t="ready"></button>
+      <button class="button quiet" id="surprise" data-t="surprise"></button>
+    </div>
+  </section>
+  <i class="pointer" aria-hidden="true" hidden></i>
   <ul class="scores" hidden></ul>
   <section class="prompt" aria-live="polite" hidden>
     <p class="kicker"></p><h2></h2><p class="detail"></p>
@@ -43,6 +56,7 @@ $('#ui').innerHTML = `
   <aside class="corner" hidden><span class="hint"></span></aside>
   <div class="next" hidden>
     <button class="button quiet" id="switch" data-t="useMouse"></button>
+    <button class="button quiet" id="dress" data-t="changeCharacter"></button>
     <button class="button quiet" id="skip" data-t="skipWarmUp"></button>
     <button class="button quiet" id="leave" data-t="leaveMatch"></button>
     <button class="button quiet" id="test" data-t="startTest"></button>
@@ -69,7 +83,7 @@ $('#ui').innerHTML = `
     </div>
   </div></section>`;
 
-type Screen = 'welcome' | 'warmUp' | 'lobby' | 'match' | 'end' | 'handTest' | 'tested';
+type Screen = 'welcome' | 'character' | 'warmUp' | 'lobby' | 'match' | 'end' | 'handTest' | 'tested';
 
 /** The hand test is a tool for checking a camera, not part of the game: open the page with ?handtest. */
 const offersTest = new URLSearchParams(location.search).has('handtest');
@@ -87,10 +101,25 @@ let endedAt = 0;
 let test: GoNoGo | null = null;
 let testBlockRound = -1;
 let nextBlock = 0;
+let dressed = false;
+const dwell = new Dwell<HTMLElement>();
 const learned = { point: 0, grab: false, slam: false, sign: false };
 
 /** Where practice blocks appear: spread over the left and the top, never on top of the ring. */
 const HOMES = [[0.18, 0.5], [0.3, 0.25], [0.5, 0.3], [0.2, 0.72], [0.38, 0.5]] as const;
+
+const panel = characterPanel(
+  $('.character'),
+  loadCharacter(),
+  (look) => {
+    stage.wear(look);
+    saveCharacter(look);
+  },
+  () => {
+    dressed = true;
+    begin();
+  },
+);
 
 function translate() {
   document.documentElement.lang = lang;
@@ -99,10 +128,13 @@ function translate() {
   if (problem) $('.problem').textContent = t(problem, lang);
   if (starting) $('#camera').textContent = t('loading', lang);
   if (scene) scene.lang = lang;
+  panel.setLang(lang);
+  write($('.character .how'), t(mouse && !camera ? 'characterMouse' : 'characterHow', lang));
   if (screen === 'end') showEnd();
 }
 translate();
 const stage = openStage();
+stage.wear(loadCharacter());
 void fontReady();
 
 function openStage() {
@@ -129,6 +161,8 @@ function go(to: Screen) {
   screen = to;
   const on = (selector: string, ...screens: Screen[]) => ($(selector).hidden = !screens.includes(to));
   on('.welcome', 'welcome');
+  on('.character', 'character');
+  on('#dress', 'lobby');
   on('.prompt', 'warmUp', 'lobby', 'match', 'handTest');
   on('.scores', 'match');
   on('.next', 'warmUp', 'lobby', 'match', 'handTest');
@@ -138,6 +172,7 @@ function go(to: Screen) {
   on('#tested', 'tested');
   $('#switch').hidden = !camera || (to !== 'warmUp' && to !== 'lobby');
   $('#test').hidden = !offersTest || (to !== 'warmUp' && to !== 'lobby');
+  $('.pointer').hidden = true;
   $('.corner').hidden = !camera || to === 'welcome';
   dropFocus();
 }
@@ -154,13 +189,20 @@ function clearStage() {
   world.slots = [{ id: 'ring', ...SLOT }];
 }
 
-/** With a camera or mouse ready: carry on with a match that was interrupted, or warm up. */
+/** With a camera or mouse ready: carry on with a match that was interrupted, or choose a character and warm up. */
 function begin() {
   problem = null;
   translate();
   if (scene) go('match');
-  else warmUp();
+  else if (dressed) warmUp();
+  else dress();
 }
+
+function dress() {
+  world.clear();
+  go('character');
+}
+$('#dress').onclick = dress;
 
 function warmUp() {
   test = null;
@@ -261,7 +303,10 @@ function apply(states: HandState[], now: number) {
   const pressed = events.some((e) => e.type === 'press');
   const sign = clearestSign(states);
 
-  if (screen === 'warmUp') {
+  if (camera && (screen === 'character' || screen === 'lobby')) point(states, now);
+  if (screen === 'character') {
+    if (sign?.name === 'thumbsUp' && sign.ms >= THUMB_MS) $('#ready').click();
+  } else if (screen === 'warmUp') {
     learned.point += moved;
     learned.slam ||= pressed;
     learned.sign ||= sign?.name === 'two' && sign.ms >= THUMB_MS;
@@ -283,6 +328,26 @@ function apply(states: HandState[], now: number) {
     if ((pressed || thumb) && now - endedAt > REMATCH_AFTER_MS) startMatch();
   }
   test?.update(now, events, states.some((s) => s.slam), states.some((s) => s.visible));
+}
+/** With the camera, holding a hand over a button presses it. */
+function point(states: HandState[], now: number) {
+  let over: { button: HTMLElement; x: number; y: number } | null = null;
+  for (const state of states) {
+    if (!state.visible || state.sign?.name === 'thumbsUp') continue;
+    const { x, y } = stage.toPage(state.x, state.y);
+    const button = document.elementFromPoint(x, y)?.closest<HTMLElement>('.character button, #dress');
+    if (button && (!over || button === dwell.target)) over = { button, x, y };
+  }
+  const chosen = dwell.update(over?.button ?? null, now);
+  const dot = $('.pointer');
+  dot.hidden = !over;
+  if (over) {
+    dot.style.translate = `${over.x}px ${over.y}px`;
+    dot.style.setProperty('--done', String(dwell.progress));
+  }
+  document.querySelector('.aimed')?.classList.remove('aimed');
+  over?.button.classList.add('aimed');
+  chosen?.click();
 }
 const dropped = (e: StageEvent) => e.type === 'drop' && e.slot !== null;
 
@@ -386,6 +451,14 @@ function showTest(run: GoNoGo) {
   });
 }
 
+/** While dressing there is always a hand to look at, even before the camera sees one. */
+function onShow(now: number): HandState[] {
+  if (camera && hands.some((h) => h.visible)) return hands;
+  const wave = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : now / 900;
+  const fingers = [0, 1, 2, 3, 4].map((f) => 0.16 + 0.16 * Math.sin(wave - f * 0.5));
+  return [{ ...NO_HAND, visible: true, x: 0.42, y: 0.42, fingers }, NO_HAND];
+}
+
 function draw() {
   requestAnimationFrame(draw);
   const now = performance.now();
@@ -399,8 +472,8 @@ function draw() {
     write($('.corner .hint'), hint);
     $('.corner .hint').hidden = !hint;
   }
-  stage.buzzerUp = screen === 'match' ? scene!.buzzerUp : true;
-  stage.smallHands = !stage.buzzerUp;
+  stage.buzzerUp = screen === 'match' ? scene!.buzzerUp : screen !== 'character';
+  stage.show = screen === 'character' ? 'dressing' : stage.buzzerUp ? 'normal' : 'small';
   stage.buzzerLit =
     screen === 'match' ? scene!.buzzerLit
     : screen === 'handTest' ? test!.view.step === 'slams' && test!.view.prompting
@@ -412,6 +485,6 @@ function draw() {
   }
   if (screen === 'match') showMatch(scene!);
   if (test) showTest(test);
-  stage.render(world, hands, now);
+  stage.render(world, screen === 'character' ? onShow(now) : hands, now);
 }
 draw();

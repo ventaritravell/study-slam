@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { HandState } from '../hands/types';
+import type { Character } from '../character';
 import { labelTexture } from './label';
 import { BUZZER, type Look, type StageEvent, type World } from './layout';
 import { RealHand } from './realHand';
@@ -48,8 +49,8 @@ export class Stage {
   buzzerLit = true;
   /** It sinks into the floor to make room for the answer frames. */
   buzzerUp = true;
-  /** While choosing an answer the hands are smaller, so they hide less. */
-  smallHands = false;
+  /** 'small' while choosing an answer, so they hide less; 'dressing' shows them large on the left, beside the choices. */
+  show: 'normal' | 'small' | 'dressing' = 'normal';
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -116,6 +117,11 @@ export class Stage {
     this.resize();
   }
 
+  /** Dresses both hands. */
+  wear(character: Character) {
+    for (const hand of this.hands) hand.wear(character);
+  }
+
   /** Shows what a hand, 0 or 1, just did. */
   react(events: StageEvent[], slammed: boolean, tMs: number, which = 0) {
     if (slammed) this.slammedAt[which] = tMs;
@@ -133,15 +139,16 @@ export class Stage {
     this.sunk += ((this.buzzerUp ? 0 : 1) - this.sunk) * 0.14;
     this.buzzer.position.y = this.buzzerHeight - this.sunk * 4.5;
     this.buzzer.visible = this.sunk < 0.97;
+    const dressing = this.show === 'dressing';
     hands.forEach((hand, i) => {
-      const at = place(hand.x, hand.y);
+      const at = dressing ? place(0.05 + hand.x * 0.5, 0.2 + hand.y * 0.45) : place(hand.x, hand.y);
       const slam = since(this.slammedAt[i], 260);
       const onButton = Math.abs(at.x - this.buzzer.position.x);
       if (this.buzzerUp && onButton < 2.6) at.y = Math.max(at.y, this.buzzer.position.y + 1.4 - onButton * 0.3); // rests on it, never inside it
       if (press > 0.35 && slam > 0) at.lerp(new THREE.Vector3(this.buzzer.position.x, this.buzzer.position.y + 1.15, 0.4), Math.min(1, press * 1.6));
       // Nearer to the player than the blocks, along the line of sight, so it stays over what it points at.
       at.lerp(this.camera.position, 0.06);
-      this.hands[i].draw(hand, at, slam, this.smallHands);
+      this.hands[i].draw(hand, at, slam, { normal: 1, small: 0.74, dressing: 1.45 }[this.show]);
     });
 
     const over = hands.some((hand) => Math.abs(hand.x - BUZZER.x) < BUZZER.halfWidth && hand.visible);
@@ -264,6 +271,13 @@ export class Stage {
     const clamp = (n: number) => Math.min(1, Math.max(0, n));
     return { x: clamp(hit.x / W + 0.5), y: clamp(0.5 - hit.y / H) };
   };
+
+  /** The reverse: where a point on the stage is on the page. */
+  toPage(x: number, y: number) {
+    const box = this.canvas.getBoundingClientRect();
+    const v = place(x, y).project(this.camera);
+    return { x: box.left + ((v.x + 1) / 2) * box.width, y: box.top + ((1 - v.y) / 2) * box.height };
+  }
 
   private resize() {
     const { clientWidth: w, clientHeight: h } = this.canvas;
