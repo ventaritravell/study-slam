@@ -56,3 +56,11 @@
 **Files:** `src/stage/layout.ts`, `src/stage/stage.ts`, `src/match/scene.ts`, `src/main.ts`, `src/style.css`, `src/i18n.ts`; test `tests/layout.test.ts`
 - [x] Labelled blocks, several answer places, swapping, screen, end summary
 - [ ] Full match in the browser with mouse and with the drawn hand; independent review
+
+## Review (December 26)
+A fresh reviewer read the whole branch: 1 critical and 6 important findings, all fixed; the testable ones have a test that failed first. Changes to the rules that came from it:
+- Fingers already up when your turn begins count from that moment. In a follow-up they must be made again, so nobody answers unread.
+- A finger that is moving (faster than one hand length a second) is pointing, not a sign.
+- A full row still counts when time runs out in its last second.
+- "Worth another look" lists every question the player did not get right, also those the ghost took.
+- After the hand was out of view, a slam needs a second picture. Google's tracker can invent one last hand lower down.

@@ -160,8 +160,9 @@ export class Stage {
     const pulse = this.calm ? 0.5 : 0.5 + 0.5 * Math.sin(tMs / 260);
     this.cap.position.y = -0.3 - 0.5 * Math.sin(press * Math.PI * 0.5);
     this.cap.material.emissiveIntensity = this.buzzerLit ? 0.35 + 0.25 * pulse + press * 1.2 : 0.03 + press * 0.4;
-    this.buzzerGlow.material.opacity = this.buzzerLit ? 0.35 + 0.2 * pulse + press * 0.6 : press * 0.3;
-    this.halo.material.opacity = over ? 1 : 0.3;
+    const above = Math.max(0, 1 - this.sunk * 4); // see-through parts would shine through the floor
+    this.buzzerGlow.material.opacity = above * (this.buzzerLit ? 0.35 + 0.2 * pulse + press * 0.6 : press * 0.3);
+    this.halo.material.opacity = above * (over ? 1 : 0.3);
     this.halo.scale.setScalar(1 + (1 - press) * press * 2.2);
 
     this.showSlots(world, pulse, drop);
@@ -276,13 +277,6 @@ export class Stage {
     const clamp = (n: number) => Math.min(1, Math.max(0, n));
     return { x: clamp(hit.x / W + 0.5), y: clamp(0.5 - hit.y / H) };
   };
-
-  /** The reverse: where a point on the stage is on the page. */
-  toPage(x: number, y: number) {
-    const box = this.canvas.getBoundingClientRect();
-    const v = place(x, y).project(this.camera);
-    return { x: box.left + ((v.x + 1) / 2) * box.width, y: box.top + ((1 - v.y) / 2) * box.height };
-  }
 
   private resize() {
     const { clientWidth: w, clientHeight: h } = this.canvas;

@@ -239,3 +239,31 @@ describe('like real hands (from the code review)', () => {
     expect(p.slams).toHaveLength(1);
   });
 });
+
+describe('a hand that leaves the picture', () => {
+  // Measured with a real photo: one picture with nothing, then one with a hand that is not there, lower down.
+  const leave = (after: boolean[]) => {
+    const tracker = new GestureTracker();
+    const slams: number[] = [];
+    let t = 1000;
+    const see = (y: number | null) => {
+      const s = tracker.update({ t, aspect: 4 / 3, hands: y === null ? [] : [fakeHand({ y, size: 0.144 })] });
+      if (s.slam) slams.push(s.slam.t);
+      t += 50;
+    };
+    for (let i = 0; i < 12; i++) see(0.41);
+    see(null);
+    const seenLow = t;
+    see(0.6);
+    after.forEach((there) => see(there ? 0.6 : null));
+    return { slams, seenLow };
+  };
+  it('is not a slam when the tracker invents one last hand', () => {
+    expect(leave([false, false, false, false, false, false, false]).slams).toEqual([]);
+  });
+  it('is a slam when it really came down, at the time of the swing', () => {
+    const { slams, seenLow } = leave([true, true, true, true]);
+    expect(slams).toHaveLength(1);
+    expect(slams[0]).toBeLessThanOrEqual(seenLow);
+  });
+});

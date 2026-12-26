@@ -76,7 +76,8 @@ export class Match {
       return;
     }
     if (pressedAt < (this.lockedUntil.get(id) ?? -Infinity)) return;
-    if (this.buzzes.has(id) || pressedAt > v.endsAt) return;
+    // A key is stamped later than it was pressed, so only what is heard after the end is too late.
+    if (this.buzzes.has(id) || (pressedAt > v.endsAt && t > v.endsAt)) return;
     this.buzzes.set(id, pressedAt);
     this.decideAt = Math.min(this.decideAt, t + this.waitMs);
   }
@@ -145,7 +146,7 @@ export class Match {
     } else if (t >= v.endsAt && this.buzzes.size === 0) this.next(t);
   }
 
-  /** Questions this player got wrong, or that nobody answered. */
+  /** Questions this player did not get right, whoever else did. */
   missed(id: string): Round[] {
     return this.missedBy.get(id) ?? [];
   }
@@ -162,7 +163,6 @@ export class Match {
         return this.open('buzz', t, TIMES.buzz);
       case 'buzz':
         v.outcome = 'nobody';
-        this.players.forEach((p) => this.miss(p.id));
         return this.reveal(t);
       case 'steal':
         v.outcome = 'wrong';
@@ -215,6 +215,7 @@ export class Match {
   }
 
   private reveal(t: number) {
+    for (const { id } of this.players) if (this.view.outcome !== 'right' || this.view.by !== id) this.miss(id);
     this.view.askedTo = null;
     // Playing alone, any miss deserves the follow-up, also one while stealing from the ghost.
     if (this.alone && this.view.outcome === 'wrong' && this.view.by) {

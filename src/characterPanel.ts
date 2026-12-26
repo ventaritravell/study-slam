@@ -60,7 +60,10 @@ export function characterPanel(root: HTMLElement, first: Character, changed: (no
           button.style.setProperty('--colour', hex(color));
           button.ariaLabel = button.title = t(name, lang);
         }
-        button.onclick = () => wear({ ...now, [part]: value });
+        button.onclick = (e) => {
+          if (e.detail) button.blur(); // after a mouse click, Enter means ready
+          wear({ ...now, [part]: value });
+        };
         return button;
       }),
     );

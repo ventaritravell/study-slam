@@ -41,8 +41,9 @@ function pace(questionId: string) {
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 const key = (pack: string) => `study-slam:ghost:${pack}`;
 
-export function loadRecords(pack: string, store: Store = localStorage): Records {
+export function loadRecords(pack: string, store?: Store): Records {
   try {
+    store ??= localStorage; // some browsers refuse even to hand this over
     const saved: unknown = JSON.parse(store.getItem(key(pack)) ?? '{}');
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
     return Object.fromEntries(
@@ -53,8 +54,9 @@ export function loadRecords(pack: string, store: Store = localStorage): Records 
   }
 }
 
-export function saveRecords(pack: string, records: Records, store: Store = localStorage) {
+export function saveRecords(pack: string, records: Records, store?: Store) {
   try {
+    store ??= localStorage;
     store.setItem(key(pack), JSON.stringify({ ...loadRecords(pack, store), ...records }));
   } catch {
     // Private windows may refuse to save. The next match then uses the built-in pace.

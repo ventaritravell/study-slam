@@ -226,6 +226,20 @@ describe('playing alone', () => {
   });
 });
 
+it('questions the ghost took are worth another look too', () => {
+  begin([A, GHOST], 2);
+  until('buzz');
+  buzz('g');
+  until('answer');
+  right('g');
+  until('buzz');
+  buzz('g');
+  until('answer');
+  wrong('g');
+  until('end');
+  expect(m.missed('a')).toHaveLength(2);
+});
+
 describe('sorting', () => {
   it('gives 15 s and needs the whole order right', () => {
     begin([A], 1, 'sort');

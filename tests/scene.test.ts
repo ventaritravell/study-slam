@@ -91,12 +91,44 @@ describe('pick', () => {
     hold(name, 1000);
     expect(s.match.view).toMatchObject({ outcome: 'right', scores: { me: 100 } });
   });
-  it('a sign already held before the turn does not answer until it is made again', () => {
+  it('fingers already up when the turn begins count from that moment', () => {
     until('buzz');
     wait(400);
     slam();
-    for (let i = 0; i < 60; i++) frame({ sign: { name: 'one', ms: 5000 + i * 33 } });
+    let held = 5000;
+    const keep = (ms: number) => { for (const end = t + ms; t < end; held += 33) frame({ sign: { name: 'one', ms: held } }); };
+    while (s.match.view.phase === 'buzz') keep(33);
+    keep(600);
     expect(s.match.view.phase).toBe('answer');
+    keep(400);
+    expect(s.match.view.phase).not.toBe('answer');
+  });
+  it('fingers still up from before do not answer the follow-up unread', () => {
+    start('pick', { pick: { ms: 9000, right: false } });
+    getTurn();
+    frame();
+    carry('o1');
+    until('followup');
+    for (let i = 0; i < 60; i++) frame({ sign: { name: 'one', ms: 5000 + i * 33 } });
+    expect(s.match.view.phase).toBe('followup');
+  });
+  it('a chosen block goes back to its row, so the buzzer does not hide it', () => {
+    getTurn();
+    frame();
+    carry('o0');
+    frame();
+    const b = world.blocks.get(blockOf('o0'))!;
+    expect([b.x, b.y]).toEqual([b.home.x, b.home.y]);
+  });
+  it('a key pressed just before the buzz clock ends still counts', () => {
+    start('pick', { pick: { ms: 60000, right: false } });
+    until('buzz');
+    const { endsAt } = s.match.view;
+    while (t < endsAt - 80) frame();
+    frame({ slam: { t: t + 283, x: BUZZER.x, pressedAt: t + 33 } });
+    expect(['buzz', 'answer']).toContain(s.match.view.phase);
+    wait(400);
+    expect(s.match.view.askedTo).toBe('me');
   });
   it('four fingers with three answers does nothing', () => {
     getTurn();
@@ -194,6 +226,17 @@ it('while the ghost can steal, the wrong choice is marked and nothing gives the 
 });
 
 describe('sort', () => {
+  it('a full, right row still counts when time runs out during the last second', () => {
+    start('sort');
+    getTurn();
+    frame();
+    carry('o0', 0);
+    carry('o1', 1);
+    while (t < s.match.view.endsAt - 500) frame();
+    carry('o2', 2);
+    wait(600);
+    expect(s.match.view).toMatchObject({ phase: 'reveal', outcome: 'right' });
+  });
   it('accepts a full order after a second, and lets you correct it before that', () => {
     start('sort');
     getTurn();

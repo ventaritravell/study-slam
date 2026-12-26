@@ -170,7 +170,9 @@ function go(to: Screen) {
   on('#leave', 'match', 'handTest');
   on('#end', 'end');
   on('#tested', 'tested');
-  $('#switch').hidden = !camera || (to !== 'warmUp' && to !== 'lobby');
+  $('#switch').hidden = to !== 'warmUp' && to !== 'lobby';
+  $('#switch').dataset.t = camera ? 'useMouse' : 'useCamera';
+  $('#switch').textContent = t(camera ? 'useMouse' : 'useCamera', lang);
   $('#test').hidden = !offersTest || (to !== 'warmUp' && to !== 'lobby');
   $('.pointer').hidden = true;
   $('.corner').hidden = !camera || to === 'welcome';
@@ -229,13 +231,20 @@ function finish(now: number) {
 }
 
 $('#skip').onclick = () => {
+  Object.assign(learned, { grab: true, slam: true, sign: true });
   world.clear();
   go('lobby');
 };
 $('#rematch').onclick = startMatch;
 $('#leave').onclick = $('#practice').onclick = warmUp;
 
-$('#mouse').onclick = $('#switch').onclick = () => {
+$('#switch').onclick = () => {
+  if (camera) return $('#mouse').click();
+  go('welcome');
+  $('#camera').click();
+};
+
+$('#mouse').onclick = () => {
   if (starting && starting !== 'loading') starting.stop();
   starting = null;
   $<HTMLButtonElement>('#camera').disabled = false;
@@ -281,8 +290,8 @@ function backToWelcome(why: Key) {
   hands = hands.map((hand) => ({ ...hand, visible: false, grabbing: false, slam: null, sign: null }));
   hands.forEach((hand, i) => world.update(hand, i));
   problem = why;
+  go('welcome'); // first, because the end screen has nothing to show any more
   translate();
-  go('welcome');
 }
 
 /** The time of the newest hand picture. Everything in a match is measured on this clock. */
@@ -329,15 +338,37 @@ function apply(states: HandState[], now: number) {
   }
   test?.update(now, events, states.some((s) => s.slam), states.some((s) => s.visible));
 }
+const EDGE = 44;
+/**
+ * Where a hand points on the page. Its reach covers the whole page, because buttons lie outside the stage on wide
+ * screens, and stops a little inside the edge, so an arm at full stretch still lands on a button in the corner.
+ */
+const onPage = ({ x, y }: HandState) => ({ x: EDGE + x * (innerWidth - 2 * EDGE), y: EDGE + y * (innerHeight - 2 * EDGE) });
+
+/** On a short screen the panel scrolls when a hand is near its top or bottom. */
+function scrollPanel(states: HandState[]) {
+  const panel = $('.character');
+  if (panel.hidden || panel.scrollHeight <= panel.clientHeight) return;
+  const box = panel.getBoundingClientRect();
+  const hand = states.filter((s) => s.visible).map(onPage).find(({ x }) => x > box.left && x < box.right);
+  if (!hand) return;
+  const at = (hand.y - box.top) / box.height;
+  panel.scrollTop += at < 0.15 ? -8 : at > 0.85 ? 8 : 0;
+}
+
 /** With the camera, holding a hand over a button presses it. */
 function point(states: HandState[], now: number) {
-  let over: { button: HTMLElement; x: number; y: number } | null = null;
+  type Aim = { button: HTMLElement | null; x: number; y: number };
+  let over: Aim | null = null;
   for (const state of states) {
     if (!state.visible || state.sign?.name === 'thumbsUp') continue;
-    const { x, y } = stage.toPage(state.x, state.y);
-    const button = document.elementFromPoint(x, y)?.closest<HTMLElement>('.character button, #dress');
-    if (button && (!over || button === dwell.target)) over = { button, x, y };
+    const { x, y } = onPage(state);
+    const button = document.elementFromPoint(x, y)?.closest<HTMLElement>('.character button, #dress') ?? null;
+    // While dressing, the ring always shows where you point, because the drawn hand stands aside.
+    if (!button && screen !== 'character') continue;
+    if (!over || (button && (!over.button || button === dwell.target))) over = { button, x, y };
   }
+  scrollPanel(states);
   const chosen = dwell.update(over?.button ?? null, now);
   const dot = $('.pointer');
   dot.hidden = !over;
@@ -346,7 +377,7 @@ function point(states: HandState[], now: number) {
     dot.style.setProperty('--done', String(dwell.progress));
   }
   document.querySelector('.aimed')?.classList.remove('aimed');
-  over?.button.classList.add('aimed');
+  over?.button?.classList.add('aimed');
   chosen?.click();
 }
 const dropped = (e: StageEvent) => e.type === 'drop' && e.slot !== null;
@@ -376,11 +407,11 @@ function say({ title, detail = '', kicker = '', mood = 'plain', time = null }: L
 
 function showWarmUp() {
   const next: Key = learned.point < 1.5 && !learned.grab && !learned.slam ? 'point' : !learned.grab ? 'grab' : !learned.slam ? 'slam' : 'sign';
-  say({ title: t(next, lang), detail: mouse ? t('mouseHelp', lang) : '' });
+  say({ title: t(next, lang), detail: camera ? '' : t('mouseHelp', lang) });
 }
 
 function showMatch(now: MatchScene) {
-  const hud = now.hud(lang, mouse !== null);
+  const hud = now.hud(lang, !camera);
   say(hud);
   scoreList($('.scores'), hud.scores);
 }

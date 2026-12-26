@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 const made = new Map<string, THREE.CanvasTexture>();
+const MOST = 80;
 const NIGHT = '#04101f';
 const PAPER = '#fffbe8';
 
@@ -47,5 +48,11 @@ export function labelTexture(text: string, number: number | undefined, dark: boo
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   made.set(key, texture);
+  if (made.size > MOST) {
+    // Forget the oldest. If a block still shows it, the graphics card simply loads it again.
+    const [oldest, old] = made.entries().next().value!;
+    old.dispose();
+    made.delete(oldest);
+  }
   return texture;
 }

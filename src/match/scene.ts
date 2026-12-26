@@ -86,17 +86,19 @@ export class MatchScene {
   }
 
   private signs(sign: Sign | null) {
-    const { task } = this.match.view;
+    const { task, phase, openedAt } = this.match.view;
     if (task!.kind !== 'pick') return;
-    const number = sign && this.heldHere(sign.ms) ? FINGERS[sign.name] : undefined;
+    // Fingers may be up before the turn begins, and count from then. A follow-up has to be read first, so there they start anew.
+    const held = !sign ? 0 : sign.ms === Infinity || phase === 'followup' ? sign.ms : Math.min(sign.ms, this.now - openedAt);
+    const number = sign && this.heldHere(held) ? FINGERS[sign.name] : undefined;
     const option = number ? task!.options[number - 1] : undefined;
     for (const [id, block] of this.world.blocks) {
-      block.look.charge = option && optionOf(id) === option.id ? Math.min(1, sign!.ms / SIGN_HOLD_MS) : 0;
+      block.look.charge = option && optionOf(id) === option.id ? Math.min(1, held / SIGN_HOLD_MS) : 0;
     }
-    if (option && sign!.ms >= SIGN_HOLD_MS) this.match.answer(ME, [option.id], this.now);
+    if (option && held >= SIGN_HOLD_MS) this.match.answer(ME, [option.id], this.now);
   }
 
-  /** Accepts a full row once it has been left alone for a moment. */
+  /** Accepts a full row once it has been left alone for a moment, or when time is up. */
   private checkOrder() {
     const row = this.world.inSlots();
     const order = row.join();
@@ -106,7 +108,7 @@ export class MatchScene {
       this.fullSince = row.includes(null) || holding ? Infinity : this.now;
       if (this.fullSince === Infinity) return;
     }
-    if (this.now - this.fullSince >= SORT_SETTLE_MS) this.match.answer(ME, row.map((id) => optionOf(id!)), this.now);
+    if (this.now - this.fullSince >= SORT_SETTLE_MS || this.now >= this.match.view.endsAt) this.match.answer(ME, row.map((id) => optionOf(id!)), this.now);
   }
 
   /** Puts out the right blocks and frames for this moment. */
@@ -133,7 +135,10 @@ export class MatchScene {
     for (const [id, block] of world.blocks) {
       const option = v.task!.options.find((o) => o.id === optionOf(id))!;
       block.look.label = option.label[this.lang];
-      if (!(answering && this.myTurn)) block.look.charge = 0;
+      if (!(answering && this.myTurn)) {
+        block.look.charge = 0;
+        Object.assign(block, block.home, { slot: null }); // clear of the buzzer, which comes back up
+      }
       if (over) {
         const place = v.task!.right.indexOf(option.id);
         block.look.tone = place >= 0 ? 'right' : 'wrong';

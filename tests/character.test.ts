@@ -34,3 +34,12 @@ describe('character', () => {
     for (const lang of ['en', 'es'] as const) for (const n of names) expect((STRINGS[lang] as Record<string, string>)[n], `${lang} ${n}`).toBeTruthy();
   });
 });
+
+it('a browser that refuses even to look at storage does not stop the game', () => {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('blocked'); } });
+  try {
+    expect(() => loadCharacter()).not.toThrow();
+  } finally {
+    Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});

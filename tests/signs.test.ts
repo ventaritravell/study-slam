@@ -67,6 +67,12 @@ describe('signs', () => {
     }
     expect(last.sign?.ms ?? 0).toBeLessThan(500);
   });
+  it('a pointing finger drifting towards a block is not a sign', () => {
+    const tracker = new GestureTracker();
+    let most = 0;
+    for (let i = 0; i < 40; i++) most = Math.max(most, tracker.update(frame(1000 + i * FRAME, fakeHand({ ...SIGNS[0][1], x: 0.25 + i * 0.0075 }))).sign?.ms ?? 0);
+    expect(most).toBeLessThan(500);
+  });
   it('losing the hand ends the sign', () => {
     expect(show([SIGNS[1][1], 800], [null, 400]).last.sign).toBeNull();
   });

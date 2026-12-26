@@ -69,3 +69,12 @@ describe('saved results', () => {
     expect(() => saveRecords('maths', {}, broken as never)).not.toThrow();
   });
 });
+
+it('a browser that refuses even to look at storage does not stop the game', () => {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('blocked'); } });
+  try {
+    expect(() => loadRecords('maths')).not.toThrow();
+  } finally {
+    Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});

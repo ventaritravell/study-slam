@@ -15,7 +15,7 @@ const REARM_MS = 250;
 const GRAB_CURL = 0.7;
 const RELEASE_CURL = 0.45;
 const POINTING = 0.3; // with the index finger straighter than this it is a sign, not a fist
-const SIGN_SPEED = 3; // hands per second; signs are made with a hand that is roughly still
+const SIGN_SPEED = 1; // hands per second; signs are made with a hand that is roughly still, unlike pointing
 const CONFIRM_FRAMES = 2;
 
 export const LOST_MS = 300;
@@ -40,6 +40,9 @@ export class GestureTracker {
   private seenAt = -Infinity;
   private armed = true;
   private slammedAt = -Infinity;
+  /** A slam seen in the first picture after a gap. When a hand leaves, the tracker may invent one last hand lower down. */
+  private unsure: { slam: Slam; from: number; y: number } | null = null;
+  private missed = false;
   private changing = 0;
   private smoothX = new OneEuro();
   private smoothY = new OneEuro();
@@ -109,6 +112,7 @@ export class GestureTracker {
     this.grab(this.state.fingers, sign === 'thumbsUp');
     this.state.sign = this.signs.update(this.steady() ? sign : null, t);
     this.state.slam = this.swing(at, aspect);
+    this.missed = false;
   }
 
   /** Slower than a wave, measured over the last pictures. */
@@ -133,6 +137,12 @@ export class GestureTracker {
   private swing(now: Sample, aspect: number): Slam | null {
     const before = this.path.at(-2);
     if (!before) return null;
+    if (this.unsure) {
+      const { slam, from, y } = this.unsure;
+      this.unsure = null;
+      // The hand is still there, and still well below where it came from: it was real.
+      if (now.y - from > (y - from) / 2) return this.slam(slam.t, slam.x);
+    }
     if (!this.armed) {
       if (this.speed(before, now) < STILL_SPEED && now.t - this.slammedAt > REARM_MS) {
         this.armed = true;
@@ -148,10 +158,19 @@ export class GestureTracker {
     // The hand crossed the line somewhere between the last two pictures: work out when.
     const extra = (drop - SLAM_DROP) * this.size;
     const share = Math.min(1, extra / Math.max(1e-6, now.y - before.y));
-    return this.slam(now.t - share * (now.t - before.t), (top.x + now.x) / 2 / aspect);
+    const [when, x] = [now.t - share * (now.t - before.t), (top.x + now.x) / 2 / aspect];
+    if (!this.missed) return this.slam(when, reachX(x));
+    this.unsure = { slam: { t: when, x: reachX(x) }, from: top.y, y: now.y };
+    return null;
   }
 
   private miss({ t, aspect }: HandFrame) {
+    this.missed = true;
+    if (this.unsure) {
+      this.unsure = null;
+      this.path.pop(); // that hand was never there
+      this.last = this.path.at(-1) ?? this.last;
+    }
     // The path is kept: fast hands often vanish for one picture and reappear at the end of the swing.
     const now = this.path.at(-1);
     if (now && this.armed) {
@@ -161,7 +180,7 @@ export class GestureTracker {
       const speed = Math.max(0, ...this.path.slice(-4).map((s, i, few) => (i ? this.speed(few[i - 1], s) : 0)));
       const straight = Math.abs(now.x - top.x) <= now.y - top.y;
       if (drop >= LOST_DROP && speed >= LOST_SPEED && straight) {
-        this.state.slam = this.slam(t, (top.x + now.x) / 2 / aspect);
+        this.state.slam = this.slam(t, reachX((top.x + now.x) / 2 / aspect));
       }
     }
     if (t - this.seenAt >= LOST_MS) {
@@ -194,7 +213,7 @@ export class GestureTracker {
   private slam(t: number, x: number): Slam {
     this.armed = false;
     this.slammedAt = t;
-    return { t, x: reachX(x) };
+    return { t, x };
   }
 }
 

@@ -27,9 +27,10 @@ export const DEFAULT: Character = { hand: 'bare', skin: 0, glove: 0, clothes: 's
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 const KEY = 'study-slam:character';
 
-export function loadCharacter(store: Store = localStorage): Character {
+export function loadCharacter(store?: Store): Character {
   let saved: Partial<Record<keyof Character, unknown>> = {};
   try {
+    store ??= localStorage; // some browsers refuse even to hand this over
     saved = Object(JSON.parse(store.getItem(KEY) ?? '{}'));
   } catch {
     // Damaged or blocked storage: start with the default.
@@ -45,8 +46,9 @@ export function loadCharacter(store: Store = localStorage): Character {
   };
 }
 
-export function saveCharacter(character: Character, store: Store = localStorage) {
+export function saveCharacter(character: Character, store?: Store) {
   try {
+    store ??= localStorage;
     store.setItem(KEY, JSON.stringify(character));
   } catch {
     // Private windows may refuse to save. The choice then lasts until the page closes.
