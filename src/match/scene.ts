@@ -132,13 +132,16 @@ export class MatchScene {
     for (const [id, block] of world.blocks) {
       const option = v.task!.options.find((o) => o.id === optionOf(id))!;
       block.look.label = option.label[this.lang];
+      if (!(answering && this.myTurn)) block.look.charge = 0;
       if (over) {
         const place = v.task!.right.indexOf(option.id);
         block.look.tone = place >= 0 ? 'right' : 'wrong';
-        block.look.charge = 0;
         // A sorted answer is shown in its right order.
         if (v.task!.kind === 'sort') Object.assign(block, { x: across(place, v.task!.right.length), y: ROW, slot: null });
-      } else block.look.tone = answering && !this.myTurn ? 'dim' : 'plain';
+      } else {
+        const missed = v.task!.kind === 'pick' && v.phase !== 'followup' && v.given.includes(option.id);
+        block.look.tone = missed ? 'wrong' : answering && !this.myTurn ? 'dim' : 'plain';
+      }
     }
   }
 
@@ -149,11 +152,11 @@ export class MatchScene {
     });
   }
 
-  hud(lang: Lang): Hud {
+  /** `keys`: playing with mouse and keyboard, so the help says that instead of fingers. */
+  hud(lang: Lang, keys = false): Hud {
     const { match, now } = this;
     const v = match.view;
     const say1 = (key: Key) => say(key, lang);
-    const why = match.round.why[lang];
     const timed = ['buzz', 'steal', 'answer', 'followup'].includes(v.phase);
     const hud: Hud = {
       kicker: `${v.index + 1} / ${match.rounds.length}`,
@@ -165,14 +168,14 @@ export class MatchScene {
         name: say1(p.id === ME ? 'you' : 'ghost'), points: v.scores[p.id], active: v.askedTo === p.id,
       })),
     };
-    const kind = v.task?.kind;
+    const how = say1(v.task?.kind === 'sort' ? 'sortHow' : keys ? 'pickKeys' : 'pickHow');
     if (v.phase === 'read') hud.detail = say1('getReady');
     if (v.phase === 'buzz') hud.detail = say1('slamWhenYouKnow');
     if (v.phase === 'steal') hud.detail = say1(match.mayBuzz(ME) ? 'ghostMissed' : 'youMissed');
-    if (v.phase === 'answer') hud.detail = say1(!this.myTurn ? 'ghostFirst' : kind === 'pick' ? 'pickHow' : 'sortHow');
+    if (v.phase === 'answer') hud.detail = this.myTurn ? how : say1('ghostFirst');
     if (v.phase === 'followup') {
       hud.kicker = say1('secondChance');
-      hud.detail = say1(kind === 'pick' ? 'pickHow' : 'sortHow');
+      hud.detail = how;
     }
     if (v.phase === 'reveal' || v.phase === 'checked') {
       const mine = v.by === ME;
@@ -183,7 +186,7 @@ export class MatchScene {
         : v.outcome === 'wrong' ? say1(v.phase === 'checked' ? 'nearly' : 'thisIsIt')
         : mine ? `${say1('rightAnswer')} +${v.points}`
         : say1('ghostRight');
-      hud.detail = why;
+      if (v.phase === 'reveal') hud.detail = match.round.why[lang]; // it explains the question, not the follow-up
     }
     if (v.early === ME) hud.detail = say1('tooEarly');
     return hud;

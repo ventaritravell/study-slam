@@ -49,6 +49,8 @@ export class Stage {
   buzzerLit = true;
   /** It sinks into the floor to make room for the answer frames. */
   buzzerUp = true;
+  /** While choosing an answer the glove is smaller, so it hides less. */
+  smallGlove = false;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -139,6 +141,7 @@ export class Stage {
     const onButton = Math.abs(at.x - this.buzzer.position.x);
     if (this.buzzerUp && onButton < 2.6) at.y = Math.max(at.y, this.buzzer.position.y + 1.5 - onButton * 0.3); // rests on it, never inside it
     if (press > 0.35) at.lerp(new THREE.Vector3(this.buzzer.position.x, this.buzzer.position.y + 1.25, 0.6), Math.min(1, press * 1.6));
+    this.glove.size += ((this.smallGlove ? 0.68 : 1) - this.glove.size) * 0.15;
     this.glove.pose(at, hand.fingers, this.opacity, slam);
 
     const over = Math.abs(hand.x - BUZZER.x) < BUZZER.halfWidth && hand.visible;

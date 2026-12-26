@@ -1,7 +1,7 @@
 import { NO_HAND, type HandState, type SignName, type Slam } from '../hands/types';
 import { BUZZER } from '../stage/layout';
 
-/** A key is quicker than swinging a hand, so key buzzes are stamped later. Tuned with the owner in stage 1. */
+/** A key is quicker than swinging a hand, so key buzzes are stamped later. A first guess, still to be tuned. */
 export const KEY_DELAY_MS = 250;
 
 const SIGN_KEYS: Record<string, SignName> = {

@@ -7,6 +7,7 @@ const TEAL = 0x43b3af;
 /** A cartoon glove seen from the back, with fingers that close, and a striped sleeve back to the shoulder. */
 export class Glove {
   readonly group = new THREE.Group();
+  size = 1;
   private hand = new THREE.Group();
   private fingers: THREE.Group[][] = [];
   private sleeve: THREE.Mesh;
@@ -63,6 +64,7 @@ export class Glove {
       if (thumb) joints[0].rotation.z = 0.95 - closed * 0.9;
     });
     this.hand.position.copy(at);
+    this.hand.scale.setScalar(this.size);
 
     const arm = this.shoulder.clone().sub(at);
     const down = arm.clone().normalize();
@@ -71,10 +73,10 @@ export class Glove {
     this.hand.quaternion.slerp(new THREE.Quaternion(), 0.45);
     this.hand.rotateX(-punch * 1.1);
 
-    const wrist = new THREE.Vector3(0, -0.8, 0).applyQuaternion(this.hand.quaternion).add(at);
+    const wrist = new THREE.Vector3(0, -0.8 * this.size, 0).applyQuaternion(this.hand.quaternion).add(at);
     const reach = this.shoulder.clone().sub(wrist);
     this.sleeve.position.copy(wrist).addScaledVector(reach, 0.5);
-    this.sleeve.scale.y = reach.length();
+    this.sleeve.scale.set(this.size, reach.length(), this.size);
     this.sleeve.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), reach.normalize());
 
     for (const m of [this.skin, this.cloth, this.cuffMaterial]) m.opacity = opacity;

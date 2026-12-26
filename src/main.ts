@@ -3,13 +3,24 @@ import '@fontsource-variable/atkinson-hyperlegible-next';
 import './style.css';
 import { GoNoGo } from './goNoGo';
 import { GestureTracker } from './hands/gestures';
-import type { HandState } from './hands/types';
+import { NO_HAND, type HandState } from './hands/types';
 import { t, type Key, type Lang } from './i18n';
 import type { CameraInput } from './input/camera';
 import { cameraProblem } from './input/cameraProblem';
 import { MouseInput } from './input/mouse';
-import { PracticeWorld, type StageEvent } from './stage/layout';
+import { loadRecords, saveRecords } from './match/ghost';
+import { MatchScene } from './match/scene';
+import { MATHS } from './quiz/maths';
+import { prepare } from './quiz/prepare';
+import { fontReady } from './stage/label';
+import { SLOT, World, type StageEvent } from './stage/layout';
 import { Stage } from './stage/stage';
+
+const QUESTIONS = 8;
+const PACK = 'maths';
+/** After the last question, ignore slams for a moment so nobody starts a new match by accident. */
+const REMATCH_AFTER_MS = 1500;
+const THUMB_MS = 500;
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 $('#ui').innerHTML = `
@@ -24,14 +35,26 @@ $('#ui').innerHTML = `
       <button class="button quiet" id="mouse" data-t="useMouse"></button>
     </div>
   </section>
-  <section class="prompt" aria-live="polite" hidden><h2></h2><p></p></section>
-  <aside class="corner" hidden><span class="hint" data-t="showHand"></span></aside>
+  <ul class="scores" hidden></ul>
+  <section class="prompt" aria-live="polite" hidden>
+    <p class="kicker"></p><h2></h2><p class="detail"></p>
+    <div class="clock" aria-hidden="true"><i></i></div>
+  </section>
+  <aside class="corner" hidden><span class="hint"></span></aside>
   <div class="next" hidden>
     <button class="button quiet" id="switch" data-t="useMouse"></button>
-    <button class="button quiet" id="leave" data-t="leave"></button>
+    <button class="button quiet" id="skip" data-t="skipWarmUp"></button>
+    <button class="button quiet" id="leave" data-t="leaveMatch"></button>
     <button class="button quiet" id="test" data-t="startTest"></button>
   </div>
-  <section class="result" hidden><div>
+  <section class="result" id="end" hidden><div>
+    <h2></h2>
+    <ul class="final"></ul>
+    <h3></h3>
+    <ol class="review" tabindex="0"></ol>
+    <div class="actions"><button class="button" id="rematch" data-t="rematch"></button><span data-t="rematchHow"></span></div>
+  </div></section>
+  <section class="result" id="tested" hidden><div>
     <h2></h2>
     <dl>
       <dt data-t="slams"></dt><dd id="r-slams"></dd>
@@ -46,20 +69,27 @@ $('#ui').innerHTML = `
     </div>
   </div></section>`;
 
+type Screen = 'welcome' | 'warmUp' | 'lobby' | 'match' | 'end' | 'handTest' | 'tested';
+
+/** The hand test is a tool for checking a camera, not part of the game: open the page with ?handtest. */
+const offersTest = new URLSearchParams(location.search).has('handtest');
+let screen: Screen = 'welcome';
 let lang: Lang = navigator.language.startsWith('es') ? 'es' : 'en';
 let problem: Key | null = null;
 let starting: CameraInput | 'loading' | null = null;
-const world = new PracticeWorld();
+const world = new World();
 const tracker = new GestureTracker();
-let hand: HandState = { visible: false, x: 0.5, y: 0.45, curl: 0, grabbing: false, slam: null };
+let hand: HandState = NO_HAND;
 let camera: CameraInput | null = null;
 let mouse: MouseInput | null = null;
+let scene: MatchScene | null = null;
+let endedAt = 0;
 let test: GoNoGo | null = null;
 let testBlockRound = -1;
 let nextBlock = 0;
-const learned = { point: 0, grab: false, slam: false };
+const learned = { point: 0, grab: false, slam: false, sign: false };
 
-/** Where blocks appear: spread over the left and the top, never on top of the ring. */
+/** Where practice blocks appear: spread over the left and the top, never on top of the ring. */
 const HOMES = [[0.18, 0.5], [0.3, 0.25], [0.5, 0.3], [0.2, 0.72], [0.38, 0.5]] as const;
 
 function translate() {
@@ -68,9 +98,12 @@ function translate() {
   $('.problem').hidden = !problem;
   if (problem) $('.problem').textContent = t(problem, lang);
   if (starting) $('#camera').textContent = t('loading', lang);
+  if (scene) scene.lang = lang;
+  if (screen === 'end') showEnd();
 }
 translate();
 const stage = openStage();
+void fontReady();
 
 function openStage() {
   try {
@@ -92,27 +125,73 @@ $('.lang').onclick = () => {
 /** Otherwise keys would keep pressing whichever button was clicked last. */
 const dropFocus = () => (document.activeElement as HTMLElement | null)?.blur();
 
+function go(to: Screen) {
+  screen = to;
+  const on = (selector: string, ...screens: Screen[]) => ($(selector).hidden = !screens.includes(to));
+  on('.welcome', 'welcome');
+  on('.prompt', 'warmUp', 'lobby', 'match', 'handTest');
+  on('.scores', 'match');
+  on('.next', 'warmUp', 'lobby', 'match', 'handTest');
+  on('#skip', 'warmUp');
+  on('#leave', 'match', 'handTest');
+  on('#end', 'end');
+  on('#tested', 'tested');
+  $('#switch').hidden = !camera || (to !== 'warmUp' && to !== 'lobby');
+  $('#test').hidden = !offersTest || (to !== 'warmUp' && to !== 'lobby');
+  $('.corner').hidden = !camera || to === 'welcome';
+  dropFocus();
+}
+
 function newBlock(index = nextBlock++) {
   const [x, y] = HOMES[index % HOMES.length];
   world.placeBlock('block', x, y);
 }
 
+/** Empties the stage and puts back the practice ring. */
+function clearStage() {
+  world.clear();
+  world.locked = false;
+  world.slots = [{ id: 'ring', ...SLOT }];
+}
+
+/** With a camera or mouse ready: carry on with a match that was interrupted, or warm up. */
 function begin() {
   problem = null;
   translate();
-  $('.welcome').hidden = true;
-  $('.corner').hidden = !camera;
-  practise();
+  if (scene) go('match');
+  else warmUp();
 }
 
-function practise() {
+function warmUp() {
   test = null;
-  $('.result').hidden = $('#leave').hidden = true;
-  $('.prompt').hidden = $('.next').hidden = $('#test').hidden = false;
-  $('#switch').hidden = !camera;
-  newBlock();
-  dropFocus();
+  scene = null;
+  clearStage();
+  const ready = learned.grab && learned.slam && learned.sign;
+  if (!ready) newBlock();
+  go(ready ? 'lobby' : 'warmUp');
 }
+
+function startMatch() {
+  clearStage();
+  scene = new MatchScene(world, prepare(MATHS, QUESTIONS), loadRecords(PACK));
+  scene.lang = lang;
+  scene.start(clock());
+  go('match');
+}
+
+function finish(now: number) {
+  saveRecords(PACK, scene!.match.records('me'));
+  endedAt = now;
+  go('end');
+  showEnd();
+}
+
+$('#skip').onclick = () => {
+  world.clear();
+  go('lobby');
+};
+$('#rematch').onclick = startMatch;
+$('#leave').onclick = $('#practice').onclick = warmUp;
 
 $('#mouse').onclick = $('#switch').onclick = () => {
   if (starting && starting !== 'loading') starting.stop();
@@ -151,72 +230,140 @@ $('#camera').onclick = async () => {
   }
 };
 
+/** A match in progress is kept, and goes on once there is a camera or a mouse again. */
 function backToWelcome(why: Key) {
   camera?.video.remove();
   camera = null;
   test = null;
-  hand = { ...hand, visible: false, grabbing: false, slam: null };
+  if (screen === 'end') scene = null;
+  hand = { ...hand, visible: false, grabbing: false, slam: null, sign: null };
+  world.update(hand);
   problem = why;
   translate();
-  for (const part of ['.prompt', '.next', '.corner', '.result']) $(part).hidden = true;
-  $('.welcome').hidden = false;
+  go('welcome');
 }
+
+/** The time of the newest hand picture. Everything in a match is measured on this clock. */
+let latest = 0;
+const clock = () => Math.max(latest, performance.now() - 200);
 
 /** Runs once per hand picture, so no swing is missed even if drawing is slower. */
 function apply(state: HandState, now: number) {
   const moved = Math.hypot(state.x - hand.x, state.y - hand.y);
+  latest = now;
   hand = state;
+  if (screen === 'welcome') return;
   const events = world.update(state);
   stage.react(events, state.slam !== null, performance.now());
-  if (state.visible) learned.point += moved;
-  learned.slam ||= events.some((e) => e.type === 'press');
-  if (events.some(dropped)) {
-    learned.grab = true;
-    if (!test) setTimeout(() => !test && newBlock(), 700);
+  const pressed = events.some((e) => e.type === 'press');
+  const { sign } = state;
+
+  if (screen === 'warmUp') {
+    if (state.visible) learned.point += moved;
+    learned.slam ||= pressed;
+    learned.sign ||= sign?.name === 'two' && sign.ms >= THUMB_MS;
+    if (events.some(dropped)) {
+      learned.grab = true;
+      setTimeout(() => screen === 'warmUp' && newBlock(), 700);
+    }
+    if (learned.grab && learned.slam && learned.sign) {
+      world.clear();
+      go('lobby');
+    }
+  } else if (screen === 'lobby') {
+    if (pressed) startMatch();
+  } else if (screen === 'match') {
+    scene!.update(state, events, now);
+    if (scene!.match.view.phase === 'end') finish(now);
+  } else if (screen === 'end') {
+    const thumb = sign?.name === 'thumbsUp' && sign.ms >= THUMB_MS && (sign.ms === Infinity || now - sign.ms > endedAt);
+    if ((pressed || thumb) && now - endedAt > REMATCH_AFTER_MS) startMatch();
   }
   test?.update(now, events, state.slam !== null, state.visible);
 }
-const dropped = (e: StageEvent) => e.type === 'drop' && e.inSlot;
+const dropped = (e: StageEvent) => e.type === 'drop' && e.slot !== null;
 
-function startTest() {
+$('#test').onclick = $('#again').onclick = () => {
   test = new GoNoGo();
   testBlockRound = -1;
-  world.removeBlock('block');
+  clearStage();
   test.start(performance.now());
-  $('.result').hidden = $('#test').hidden = $('#switch').hidden = true;
-  $('.prompt').hidden = $('.next').hidden = $('#leave').hidden = false;
-  dropFocus();
-}
-$('#test').onclick = $('#again').onclick = startTest;
-$('#practice').onclick = $('#leave').onclick = practise;
+  go('handTest');
+};
 
-function say(title: string, detail: string, now = false) {
-  const [h2, p] = [$('.prompt h2'), $('.prompt p')];
-  if (h2.textContent !== title) h2.textContent = title;
-  if (p.textContent !== detail) p.textContent = detail;
-  h2.classList.toggle('now', now);
+function write(el: HTMLElement, text: string) {
+  if (el.textContent !== text) el.textContent = text;
 }
 
-function showPractice() {
-  stage.buzzerLit = true;
-  const next: Key = learned.point < 1.5 && !learned.grab && !learned.slam ? 'point' : !learned.grab ? 'grab' : !learned.slam ? 'slam' : 'ready';
-  say(t(next, lang), mouse ? t('mouseHelp', lang) : '');
+type Line = { title: string; detail?: string; kicker?: string; mood?: string; time?: number | null };
+function say({ title, detail = '', kicker = '', mood = 'plain', time = null }: Line) {
+  write($('.prompt .kicker'), kicker);
+  write($('.prompt h2'), title);
+  write($('.prompt .detail'), detail);
+  $('.prompt').dataset.mood = mood;
+  $('.clock').hidden = time === null;
+  $('.clock').classList.toggle('low', time !== null && time < 0.3);
+  if (time !== null) $('.clock i').style.transform = `scaleX(${time})`;
+}
+
+function showWarmUp() {
+  const next: Key = learned.point < 1.5 && !learned.grab && !learned.slam ? 'point' : !learned.grab ? 'grab' : !learned.slam ? 'slam' : 'sign';
+  say({ title: t(next, lang), detail: mouse ? t('mouseHelp', lang) : '' });
+}
+
+function showMatch(now: MatchScene) {
+  const hud = now.hud(lang, mouse !== null);
+  say(hud);
+  scoreList($('.scores'), hud.scores);
+}
+
+function scoreList(list: HTMLElement, scores: { name: string; points: number; active?: boolean }[]) {
+  while (list.children.length < scores.length) {
+    const item = document.createElement('li');
+    item.append(document.createElement('span'), document.createElement('b'));
+    list.append(item);
+  }
+  scores.forEach(({ name, points, active }, i) => {
+    const item = list.children[i];
+    write(item.children[0] as HTMLElement, name);
+    write(item.children[1] as HTMLElement, String(points));
+    item.classList.toggle('active', active === true);
+  });
+}
+
+function showEnd() {
+  const { scores } = scene!.hud(lang);
+  const [me, ghost] = scores.map((s) => s.points);
+  write($('#end h2'), t(me > ghost ? 'won' : me < ghost ? 'lost' : 'draw', lang));
+  scoreList($('#end .final'), scores.map(({ name, points }, i) => ({ name, points, active: points === Math.max(me, ghost) && scores[1 - i].points < points })));
+  const missed = scene!.match.missed('me');
+  write($('#end h3'), t(missed.length ? 'toReview' : 'allRight', lang));
+  $('#end .review').hidden = !missed.length;
+  $('#end .review').replaceChildren(
+    ...missed.map(({ main, why }) => {
+      const item = document.createElement('li');
+      const [question, answer, because] = ['span', 'b', 'p'].map((tag) => document.createElement(tag));
+      question.textContent = main.text[lang] + ' ';
+      answer.textContent = main.right.map((id) => main.options.find((o) => o.id === id)!.label[lang]).join('  <  ');
+      because.textContent = why[lang];
+      item.append(question, answer, because);
+      return item;
+    }),
+  );
 }
 
 function showTest(run: GoNoGo) {
   const v = run.view;
-  stage.buzzerLit = v.step === 'slams' && v.prompting;
   if (v.step === 'done') {
-    $('.prompt').hidden = $('.next').hidden = true;
-    if (!$('.result').hidden) return;
-    $('.result').hidden = false;
-    $('.result h2').dataset.t = v.passed ? 'passed' : 'failed';
+    if (screen === 'tested') return;
+    $('#tested h2').dataset.t = v.passed ? 'passed' : 'failed';
     translate();
     $('#r-slams').textContent = `${v.slams} / 20`;
     $('#r-grabs').textContent = `${v.grabs} / 20`;
     $('#r-accidents').textContent = String(v.accidents);
     $('#r-reaction').textContent = `${v.reactionMs} ms`;
     $('#r-speed').textContent = camera ? `${Math.round(camera.speed.perSecond)} (${Math.round(camera.speed.workMs)} ms)` : '–';
+    go('tested');
     return;
   }
   if (v.step === 'grabs' && v.prompting && testBlockRound !== v.round) {
@@ -228,21 +375,38 @@ function showTest(run: GoNoGo) {
     slams: ['testSlams', 'testSlamNow'], grabs: ['testGrabs', 'testGrabNow'], calm: ['testCalm', 'testCalmNow'],
   };
   const [before, now] = texts[v.step];
-  const score = v.step === 'calm' ? `${v.secondsLeft} s` : `${v.round + 1} / 20`;
   const title = v.prompting ? now : v.round === 0 ? before : 'wait';
-  say(t(title, lang), score, v.prompting && v.step === 'slams');
+  say({
+    title: t(title, lang),
+    detail: v.step === 'calm' ? `${v.secondsLeft} s` : `${v.round + 1} / 20`,
+    mood: v.prompting && v.step === 'slams' ? 'now' : 'plain',
+  });
 }
 
 function draw() {
   requestAnimationFrame(draw);
   const now = performance.now();
-  if (mouse) apply(mouse.state(), now);
+  if (mouse && !camera) apply(mouse.state(), now);
   if (camera) {
     $('.corner').classList.toggle('lost', !hand.visible);
-    $('.corner .hint').hidden = hand.visible;
+    // Shows which sign the camera sees, so players learn to hold it clearly.
+    const hint = !hand.visible ? t('showHand', lang) : hand.sign && hand.sign.ms > 150 ? t(`sign_${hand.sign.name}`, lang) : '';
+    write($('.corner .hint'), hint);
+    $('.corner .hint').hidden = !hint;
   }
+  stage.buzzerUp = screen === 'match' ? scene!.buzzerUp : true;
+  stage.smallGlove = !stage.buzzerUp;
+  stage.buzzerLit =
+    screen === 'match' ? scene!.buzzerLit
+    : screen === 'handTest' ? test!.view.step === 'slams' && test!.view.prompting
+    : true;
+  if (screen === 'warmUp') showWarmUp();
+  if (screen === 'lobby') {
+    const again = Object.keys(loadRecords(PACK)).length > 0;
+    say({ title: t('begin', lang), detail: t(again ? 'ghostYou' : 'beginHow', lang) });
+  }
+  if (screen === 'match') showMatch(scene!);
   if (test) showTest(test);
-  else if (camera || mouse) showPractice();
   stage.render(world, hand, now);
 }
 draw();

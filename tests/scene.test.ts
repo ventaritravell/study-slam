@@ -42,7 +42,7 @@ const hold = (name: SignName, ms: number) => {
 };
 const start = (kind: 'pick' | 'sort', records = {}) => {
   world = new World();
-  s = new MatchScene(world, prepare([question(kind)], 1), records);
+  s = new MatchScene(world, prepare([question(kind)], 1, () => 0.4), records);
   t = 5000;
   hand = { ...NO_HAND, visible: true };
   s.start(t);
@@ -177,7 +177,20 @@ describe('a miss alone', () => {
     expect(world.locked).toBe(false);
     carry('o0');
     expect(s.match.view.scores.me).toBe(50);
+    expect(s.hud('en').detail).not.toContain('because'); // that explained the first question
   });
+});
+
+it('while the ghost can steal, the wrong choice is marked and nothing gives the answer away', () => {
+  start('pick', { pick: { ms: 9000, right: false } });
+  getTurn();
+  frame();
+  hold('one', 900);
+  frame();
+  const looks = [...world.blocks.values()].map((b) => b.look);
+  expect(s.match.view.phase).toBe('steal');
+  expect(looks.map((l) => l.tone)).toEqual(['wrong', 'plain', 'plain']);
+  expect(looks.every((l) => !l.charge)).toBe(true);
 });
 
 describe('sort', () => {

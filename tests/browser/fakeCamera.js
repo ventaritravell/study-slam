@@ -4,7 +4,8 @@ const canvas = document.createElement('canvas');
 canvas.width = 640;
 canvas.height = 480;
 const g = canvas.getContext('2d');
-export const hand = { x: 320, y: 190, shown: true };
+/** `up`: which fingers are straight, from thumb to little finger. */
+export const hand = { x: 320, y: 190, shown: true, up: [1, 1, 1, 1, 1] };
 export let stream;
 
 function line(width, ...points) {
@@ -31,13 +32,25 @@ function paint() {
   g.beginPath();
   g.roundRect(-52, -30, 104, 112, 34);
   g.fill();
-  line(25, -38, -15, -54, -105);
-  line(26, -13, -20, -17, -125);
-  line(25, 13, -20, 19, -115);
-  line(21, 38, -12, 53, -85);
-  line(29, -35, 55, -78, 15, -98, -25);
+  const fingers = [[25, -38, -15, -54, -105], [26, -13, -20, -17, -125], [25, 13, -20, 19, -115], [21, 38, -12, 53, -85]];
+  const folded = [];
+  fingers.forEach(([w, x, y, x2, y2], i) => (hand.up[i + 1] ? line(w, x, y, x2, y2) : folded.push([w, x, y])));
+  // Folded fingers: seen from the front, curled down over the palm.
+  for (const [w, x, y] of folded) {
+    g.strokeStyle = '#a86f50';
+    line(w + 5, x, y - 6, x * 0.92, y + 44);
+    g.strokeStyle = skin;
+    line(w, x, y - 6, x * 0.92, y + 44);
+  }
+  if (hand.up[0]) line(29, -35, 55, -78, 15, -98, -25);
+  else {
+    g.strokeStyle = '#a86f50';
+    line(32, -38, 62, -22, 38, 16, 34);
+    g.strokeStyle = skin;
+    line(27, -38, 62, -22, 38, 16, 34);
+  }
   g.strokeStyle = '#a86f50';
-  for (const [x, y] of [[-46, -60], [-15, -72], [16, -66], [46, -48]]) line(2, x - 9, y, x + 9, y);
+  [[-46, -60], [-15, -72], [16, -66], [46, -48]].forEach(([x, y], i) => hand.up[i + 1] && line(2, x - 9, y, x + 9, y));
   line(3, -40, 20, 0, 8, 35, 14);
   line(3, -30, 60, -12, 30, -30, 5);
   g.restore();
