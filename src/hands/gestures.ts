@@ -33,6 +33,7 @@ type Sample = { t: number; x: number; y: number }; // y in picture heights, x co
 export class GestureTracker {
   private size = 0;
   private path: Sample[] = [];
+  private last: Sample | null = null;
   private seenAt = -Infinity;
   private armed = true;
   private slammedAt = -Infinity;
@@ -50,7 +51,7 @@ export class GestureTracker {
   }
 
   private choose({ hands, t, aspect }: HandFrame): Hand | null {
-    const last = this.path.at(-1) ?? this.lastSample;
+    const last = this.last;
     const tracking = last && t - this.seenAt < LOST_MS;
     let best: Hand | null = null;
     let bestScore = Infinity;
@@ -62,8 +63,6 @@ export class GestureTracker {
     }
     return best;
   }
-
-  private lastSample: Sample | null = null;
 
   private follow(hand: Hand, { t, aspect }: HandFrame) {
     if (!this.state.visible) {
@@ -77,7 +76,7 @@ export class GestureTracker {
     this.seenAt = t;
 
     const at: Sample = { t, ...palm(hand.image, aspect) };
-    this.lastSample = at;
+    this.last = at;
     this.path.push(at);
     while (t - this.path[0].t > SLAM_WINDOW_MS) this.path.shift();
 
@@ -119,6 +118,7 @@ export class GestureTracker {
   }
 
   private miss({ t, aspect }: HandFrame) {
+    // The path is kept: fast hands often vanish for one picture and reappear at the end of the swing.
     const now = this.path.at(-1);
     if (now && this.armed) {
       const top = this.path.reduce((a, b) => (b.y <= a.y ? b : a));
@@ -129,7 +129,6 @@ export class GestureTracker {
         this.state.slam = this.slam(t, (top.x + now.x) / 2 / aspect);
       }
     }
-    this.path = []; // where the hand reappears says nothing about a swing
     if (t - this.seenAt >= LOST_MS) {
       this.state.visible = false;
       this.state.grabbing = false;

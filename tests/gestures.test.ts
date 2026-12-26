@@ -90,6 +90,22 @@ describe('slam', () => {
     p.hold(300, { y: 0.55 });
     expect(p.slams).toHaveLength(1);
   });
+  it('counts when the hand vanishes for one picture and reappears at the bottom (recorded from the real tracker)', () => {
+    const p = new Player();
+    p.hold(300, { y: 0.41, size: 0.154 });
+    p.step(fakeHand({ y: 0.45, size: 0.154 }));
+    p.step();
+    p.step(fakeHand({ y: 0.68, size: 0.154 }));
+    p.hold(300, { y: 0.72, size: 0.154 });
+    expect(p.slams).toHaveLength(1);
+  });
+  it('does not count a hand that reappears lower after a longer gap', () => {
+    const p = new Player();
+    p.hold(300, { y: 0.41, size: 0.154 });
+    for (let i = 0; i < 7; i++) p.step();
+    p.hold(300, { y: 0.68, size: 0.154 });
+    expect(p.slams).toHaveLength(0);
+  });
   it('does not count a still hand that disappears', () => {
     const p = new Player();
     p.hold(300);
