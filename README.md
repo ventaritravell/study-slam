@@ -35,7 +35,7 @@ match, each on your own computer. There is no voice in the game yet, so talk on 
 
 The game is in English and Spanish. Before you start, "Change character" lets you pick a hand, a glove, clothes and an object.
 
-`npm test` runs the tests, `npm run check` checks the types, `npm run build` makes the site.
+`npm test` runs the tests, `npm run check` checks the types, `npm run build` makes the site and `sh scripts/publish.sh` puts it online.
 
 No webcam? **Use my phone as camera** shows a QR code. The phone opens the page, and its video goes straight to the computer
 (`src/phone.ts`, `src/net/phone.ts`), or encrypted through PeerJS's free relay if the network blocks that. The computer still
