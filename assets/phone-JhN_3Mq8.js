@@ -1,0 +1,10 @@
+import{n,t}from"./cameraProblem-C_T1CXtv.js";import{r}from"./index-DQiYiymk.js";import{t as e}from"./phone-CFvvg54P.js";function i(i,a){document.documentElement.lang=a,document.querySelector(`#stage`).remove();let o=document.querySelector(`#ui`);o.innerHTML=`
+    <section class="sender">
+      <video autoplay playsinline muted hidden></video>
+      <div>
+        <h1></h1>
+        <p class="how"></p>
+        <p class="problem" role="alert" hidden></p>
+        <div class="actions"><button class="button" id="go"></button><button class="button quiet" id="turn" hidden></button></div>
+      </div>
+    </section>`;let s=n=>o.querySelector(n),c=(t,r)=>s(t).textContent=n(r,a),l=s(`video`),u=`user`,d=null,f=null,p=null,m=()=>navigator.mediaDevices.getUserMedia({audio:!1,video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:30},facingMode:u}}),h=n=>{d=n,n.getVideoTracks()[0].contentHint=`motion`,l.srcObject=n,l.hidden=!1,l.classList.toggle(`mirror`,u===`user`)},g=async()=>{p=await navigator.wakeLock?.request(`screen`).catch(()=>null)??null};function _(n){d?.getTracks().forEach(n=>n.stop()),p?.release(),d=f=p=null,l.srcObject=null,l.hidden=s(`#turn`).hidden=!0,s(`#go`).disabled=!1,c(`h1`,`phoneTitle`),c(`.how`,`phoneHow`),c(`#go`,`useCamera`),c(`#turn`,`phoneTurn`),s(`.problem`).hidden=!n,n&&c(`.problem`,n)}_(),s(`#go`).onclick=async()=>{if(f)return f.close(),_();s(`#go`).disabled=!0,c(`#go`,`connecting`),s(`.problem`).hidden=!0;try{h(await m())}catch(n){return _(t(n)===`refused`?`phoneRefused`:`phoneBusy`)}try{f=await e(i,d,()=>f&&_(`phoneEnded`))}catch(n){return _(n instanceof r?n.why:`noConnection`)}g(),c(`h1`,`phoneOn`),c(`.how`,`phoneStand`),c(`#go`,`phoneStop`),s(`#go`).disabled=!1,s(`#turn`).hidden=!1},s(`#turn`).onclick=async()=>{let n=s(`#turn`);n.disabled=!0,d?.getTracks().forEach(n=>n.stop()),u=u===`user`?`environment`:`user`;try{h(await m()),await f?.swap(d.getVideoTracks()[0])}catch{f?.close(),_(`phoneBusy`)}n.disabled=!1},document.addEventListener(`visibilitychange`,()=>{!document.hidden&&f&&g()}),addEventListener(`pagehide`,()=>f?.close())}export{i as beCamera};
