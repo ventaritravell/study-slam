@@ -115,3 +115,17 @@ it('clicks made while the picture was stuck all count, in order', () => {
   click(50, 82);
   expect([mouse.state().slam?.x, mouse.state().slam?.x, mouse.state().slam]).toEqual([0.12, 0.5, null]);
 });
+it('a left click counts while another button of the mouse is down or stuck', () => {
+  // The browser then sends no pointerdown or pointerup, only a move that names the button.
+  const world = new World();
+  send('pointerdown', { clientX: 50, clientY: 82, button: 3, buttons: 8 });
+  expect(mouse.state()).toMatchObject({ slam: null, grabbing: false });
+  send('pointermove', { clientX: 50, clientY: 82, button: 0, buttons: 9 });
+  const pressed = mouse.state();
+  expect(pressed.grabbing).toBe(true);
+  expect(world.update(pressed, 0, 16)).toEqual([expect.objectContaining({ type: 'press' })]);
+  send('pointermove', { clientX: 51, clientY: 82, button: -1, buttons: 9 });
+  expect(mouse.state()).toMatchObject({ slam: null, grabbing: true });
+  send('pointermove', { clientX: 51, clientY: 82, button: 0, buttons: 8 });
+  expect(mouse.state()).toMatchObject({ slam: null, grabbing: false });
+});

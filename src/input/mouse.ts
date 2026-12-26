@@ -34,8 +34,7 @@ export class MouseInput {
     const on = <E extends Event>(type: string, handle: (e: E) => void) =>
       target.addEventListener(type, handle as EventListener, { signal: this.listeners.signal });
     const move = (e: PointerEvent) => Object.assign(this, toStage(e.clientX, e.clientY));
-    on<PointerEvent>('pointermove', move);
-    on<PointerEvent>('pointerdown', (e) => {
+    const press = (e: PointerEvent) => {
       if (e.button !== 0 || (e.target as Element | null)?.closest?.('button, input, a')) return;
       move(e);
       this.grabbing = true;
@@ -43,6 +42,13 @@ export class MouseInput {
       if (tile) this.sign = SIGN_KEYS[`Digit${tile}`];
       // Kept until the next picture: a quick click is over before that.
       if (this.y > CLICK_NEAR) this.hit(this.x);
+    };
+    on<PointerEvent>('pointerdown', press);
+    on<PointerEvent>('pointermove', (e) => {
+      // While another button is down, or stuck, the left one is only told about in a move.
+      if (e.button === 0 && e.buttons & 1) return press(e);
+      if (e.button === 0) this.grabbing = false;
+      move(e);
     });
     on('pointerup', () => (this.grabbing = false));
     on('pointercancel', () => (this.grabbing = false));

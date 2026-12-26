@@ -12,8 +12,10 @@
 <div id="strip"><span>Presses: <b id="downs">0</b></span><span>Moves: <b id="moves">0</b></span><span>Last: <b id="last">nothing yet</b></span></div>
 <script type="module">
   const show = (id, text) => (document.getElementById(id).textContent = text);
-  window.log = [];
-  let downs = 0;
+  // Kept when the page is loaded again. Empty it with localStorage.removeItem('mouse-check').
+  window.log = JSON.parse(localStorage.getItem('mouse-check') ?? '[]');
+  let downs = log.filter((e) => e.type === 'mousedown').length;
+  show('downs', downs);
   let moves = 0;
   const game = document.getElementById('game');
   const listen = () => {
@@ -22,7 +24,8 @@
       w.addEventListener(type, (e) => {
         const on = e.target?.tagName ?? 'window';
         log.push({ type, t: Math.round(performance.now()), button: e.button, buttons: e.buttons, kind: e.pointerType, id: e.pointerId, x: e.clientX, y: e.clientY, on, what: e.target?.id || '', says: w.document.querySelector('.prompt')?.textContent.replace(/\s+/g, ' ').trim().slice(0, 90) });
-        if (type === 'pointerdown') show('downs', ++downs);
+        localStorage.setItem('mouse-check', JSON.stringify(log.slice(-300)));
+        if (type === 'mousedown') show('downs', ++downs);
         show('last', `${type}, button ${e.button ?? '-'}, on ${on}`);
       }, true);
     }
