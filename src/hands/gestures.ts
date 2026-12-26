@@ -4,8 +4,8 @@ import type { Hand, HandFrame, HandState, Point, Slam } from './types';
 // All distances below are in "hands" (wrist to middle knuckle), so sitting near or far changes nothing.
 const SLAM_DROP = 1; // a slam falls at least this far...
 const SLAM_WINDOW_MS = 200; // ...within this time
-const LOST_DROP = 0.5; // enough, if the picture blurs and the hand vanishes mid-swing
-const LOST_SPEED = 5; // hands per second
+const LOST_DROP = 0.3; // enough, if the hand was falling this fast when the picture blurred and it vanished
+const LOST_SPEED = 8; // hands per second
 const STILL_SPEED = 1; // slower than this ends a swing
 const REARM_MS = 250;
 
@@ -131,6 +131,7 @@ export class GestureTracker {
     }
     if (t - this.seenAt >= LOST_MS) {
       this.state.visible = false;
+      this.path = [];
       this.state.grabbing = false;
       this.changing = 0;
       this.armed = true;

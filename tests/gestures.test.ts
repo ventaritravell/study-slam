@@ -99,6 +99,20 @@ describe('slam', () => {
     p.hold(300, { y: 0.72, size: 0.154 });
     expect(p.slams).toHaveLength(1);
   });
+  it('counts when only one fast picture is seen before the hand is gone (recorded from the real tracker)', () => {
+    const p = new Player();
+    p.hold(300, { y: 0.41, size: 0.154 });
+    p.step(fakeHand({ y: 0.47, size: 0.154 }));
+    for (let i = 0; i < 12; i++) p.step();
+    expect(p.slams).toHaveLength(1);
+  });
+  it('does not count a hand that sinks at normal speed and is lost', () => {
+    const p = new Player();
+    p.hold(300, { y: 0.41, size: 0.154 });
+    p.move(200, [0.5, 0.41], [0.5, 0.51], 0.154);
+    for (let i = 0; i < 12; i++) p.step();
+    expect(p.slams).toHaveLength(0);
+  });
   it('does not count a hand that reappears lower after a longer gap', () => {
     const p = new Player();
     p.hold(300, { y: 0.41, size: 0.154 });
