@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CHOICES, type Character } from '../character';
 import { NO_HAND, type HandState } from '../hands/types';
 import type { Live } from '../net/live';
+import { furPaint, furShape } from './fur';
 import { COLOURS, NIGHT, poster } from './label';
 import { BUZZER, colourPads } from './layout';
 import { CLOTHES, RealHand, between } from './realHand';
@@ -23,7 +24,7 @@ const EASE = 0.3;
 /** Hands that are not seen hold on to the desk. */
 const REST: HandState = { ...NO_HAND, visible: true, fingers: [0.8, 0.9, 0.9, 0.9, 0.9] };
 
-const HAIR: Record<Character['face'], number> = { curls: 0x3a2018, long: 0x8c3f1f, buns: 0x1d1a24, glasses: 0xc98a3c, cap: 0x4a2b1a, scarf: 0x43b3af };
+const HAIR: Record<Character['face'], number> = { curls: 0x3a2018, long: 0x8c3f1f, buns: 0x1d1a24, glasses: 0xc98a3c, cap: 0x4a2b1a };
 
 type Solid = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 const ball = new THREE.SphereGeometry(1, 28, 20);
@@ -42,6 +43,7 @@ export class Contestant {
   private pupils: THREE.Object3D[] = [];
   private brows: THREE.Object3D[] = [];
   private mouth!: THREE.Mesh;
+  private skin: THREE.Material | null = null;
   private red!: Solid;
   private buttons: Solid[] = [];
   private pressed = [-Infinity, -Infinity, -Infinity, -Infinity, -Infinity];
@@ -63,6 +65,7 @@ export class Contestant {
     // What never moves by itself becomes one shape for each paint: far fewer things to draw.
     const moving = new Set<THREE.Object3D>([...this.eyes, ...this.brows, this.mouth, this.head, this.red, ...this.buttons, ...this.stubs, ...this.hands.map((h) => h.group), ...this.arms.flatMap((a) => Object.values(a))]);
     for (const part of [this.body, this.head, this.desk]) this.fuse(part, moving);
+    if (look !== 'ghost') this.growFur(CHOICES.skin[look.skin].color);
     this.group.traverse((part) => (part.castShadow = false));
   }
 
@@ -93,6 +96,19 @@ export class Contestant {
     if (on) this.desk.visible = false;
   }
 
+  private growFur(color: number) {
+    const layers = 12;
+    for (const part of [this.body, this.head]) {
+      const fur = furPaint(color, { length: 0.095, fine: 34, layers, head: part === this.head });
+      this.own.push(fur);
+      for (const skin of part.children.filter((c): c is Solid => c instanceof THREE.Mesh && c.material === this.skin)) {
+        const coat = new THREE.Mesh(furShape(skin.geometry, layers), fur);
+        coat.frustumCulled = false;
+        part.add(coat);
+      }
+    }
+  }
+
   private paint(color: number | string, more: THREE.MeshStandardMaterialParameters = {}) {
     const m = new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...more });
     this.own.push(m);
@@ -114,7 +130,7 @@ export class Contestant {
   }
 
   private makePerson(look: Character, colour: string) {
-    const skin = this.paint(CHOICES.skin[look.skin].color, { roughness: 0.5 });
+    const skin = (this.skin = this.paint(CHOICES.skin[look.skin].color, { roughness: 1 }));
     const wear = CLOTHES[look.clothes];
     const cloth = this.paint(0xffffff, { map: wear.near, roughness: 0.85 });
     const plain = this.paint(wear.colour, { roughness: 0.85 });
@@ -144,8 +160,8 @@ export class Contestant {
     this.add(head, ball, skin, [0, 0.06, 0], [0.7, 0.72, 0.66]);
     this.add(head, ball, skin, [0, -0.3, 0.06], [0.52, 0.46, 0.52]);
     this.add(head, ball, skin, [0, -0.1, 0.68], [0.12, 0.11, 0.12]);
-    if (look.face !== 'scarf') for (const side of [-1, 1]) this.add(head, ball, skin, [side * 0.7, -0.05, 0], [0.12, 0.17, 0.1]);
-    this.makeFace(white, HAIR[look.face === 'scarf' ? 'buns' : look.face]);
+    for (const side of [-1, 1]) this.add(head, ball, skin, [side * 0.7, -0.05, 0], [0.12, 0.17, 0.1]);
+    this.makeFace(white, HAIR[look.face]);
     this.makeHair(look.face, colour);
 
     this.hands = [1, -1].map((side) => new RealHand(side as 1 | -1, SHOULDER));
@@ -166,7 +182,7 @@ export class Contestant {
     const hair = this.paint(brow);
     for (const side of [-1, 1]) {
       const eye = new THREE.Group();
-      eye.position.set(side * 0.25, 0.1, 0.55);
+      eye.position.set(side * 0.25, 0.1, 0.64);
       this.add(eye, ball, white, [0, 0, 0], [0.17, 0.2, 0.12]);
       const pupil = new THREE.Group();
       this.add(pupil, ball, dark, [0, 0, 0.09], [0.085, 0.105, 0.05]);
@@ -175,11 +191,11 @@ export class Contestant {
       this.head.add(eye);
       this.eyes.push(eye);
       this.pupils.push(pupil);
-      const line = this.add(this.head, ball, hair, [side * 0.26, 0.38, 0.6], [0.16, 0.035, 0.05], [0, side * 0.3, 0]);
+      const line = this.add(this.head, ball, hair, [side * 0.26, 0.4, 0.68], [0.16, 0.035, 0.05], [0, side * 0.3, 0]);
       this.brows.push(line);
     }
     const smile = this.shape(new THREE.CircleGeometry(0.22, 24, Math.PI, Math.PI));
-    this.mouth = this.add(this.head, smile, this.paint(0x7a1f33, { side: THREE.DoubleSide }), [0, -0.3, 0.605], [1, 0.4, 1], [0.12, 0, 0]);
+    this.mouth = this.add(this.head, smile, this.paint(0x7a1f33, { side: THREE.DoubleSide }), [0, -0.32, 0.72], [1, 0.4, 1], [0.12, 0, 0]);
   }
 
   private makeHair(face: Character['face'], colour: string) {
@@ -221,10 +237,10 @@ export class Contestant {
       const frame = this.paint(0x14213d, { roughness: 0.25 });
       const ring = this.shape(new THREE.TorusGeometry(0.225, 0.035, 12, 32));
       for (const side of [-1, 1]) {
-        this.add(head, ring, frame, [side * 0.26, 0.1, 0.7]);
-        this.add(head, tube, frame, [side * 0.58, 0.12, 0.4], [0.022, 0.62, 0.022], [Math.PI / 2, 0, side * 0.32]);
+        this.add(head, ring, frame, [side * 0.26, 0.1, 0.78]);
+        this.add(head, tube, frame, [side * 0.6, 0.12, 0.47], [0.022, 0.62, 0.022], [Math.PI / 2, 0, side * 0.32]);
       }
-      this.add(head, tube, frame, [0, 0.13, 0.72], [0.025, 0.1, 0.025], [0, 0, Math.PI / 2]);
+      this.add(head, tube, frame, [0, 0.13, 0.8], [0.025, 0.1, 0.025], [0, 0, Math.PI / 2]);
     }
     if (face === 'cap') {
       crown(hair, 1.75, 1.03, -0.6);
@@ -232,14 +248,6 @@ export class Contestant {
       crown(cap, 1.25, 1.13, -0.12);
       this.add(head, ball, cap, [0, 0.4, 0.74], [0.5, 0.05, 0.4], [0.12, 0, 0]);
       this.add(head, ball, cap, [0, 0.9, -0.08], [0.08, 0.06, 0.08]);
-    }
-    if (face === 'scarf') {
-      const cloth = this.paint(HAIR.scarf, { roughness: 0.85, side: THREE.DoubleSide });
-      // A sphere that is open in front, around the face.
-      const hood = this.shape(new THREE.SphereGeometry(1, 40, 28, 0, Math.PI * 2, 0.86, Math.PI - 0.86));
-      this.add(head, hood, cloth, [0, -0.02, -0.02], [0.78, 0.86, 0.8], [Math.PI / 2, 0, 0]);
-      this.add(head, this.shape(new THREE.TorusGeometry(0.6, 0.065, 12, 44)), cloth, [0, -0.02, 0.49], [1, 1.09, 1]);
-      this.add(this.body, this.shape(new THREE.CylinderGeometry(0.42, 0.6, 0.5, 32)), cloth, [0, 2.84, 0.03], [1, 1, 0.8]);
     }
   }
 

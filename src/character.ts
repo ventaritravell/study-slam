@@ -1,10 +1,10 @@
 /** Everything a player can choose about how they look. */
 export const CHOICES = {
-  face: ['curls', 'long', 'buns', 'glasses', 'cap', 'scarf'],
+  face: ['curls', 'long', 'buns', 'glasses', 'cap'],
   hand: ['bare', 'glove'],
   skin: [
-    { name: 'peach', color: 0xff9d7e }, { name: 'honey', color: 0xea9350 }, { name: 'amber', color: 0xb9713f },
-    { name: 'brown', color: 0x8a4e2e }, { name: 'deep', color: 0x55301f }, { name: 'teal', color: 0x43b3af },
+    { name: 'sky', color: 0x7688ea }, { name: 'pink', color: 0xf07fb4 }, { name: 'teal', color: 0x43b3af }, { name: 'sand', color: 0xe8cf74 },
+    { name: 'coral', color: 0xf47f5e }, { name: 'cream', color: 0xf0d9bd }, { name: 'brown', color: 0x96592f }, { name: 'deep', color: 0x5a3524 },
   ],
   glove: [
     { name: 'white', color: 0xf7f4ff }, { name: 'sand', color: 0xebd989 }, { name: 'mint', color: 0x7fdcc8 },

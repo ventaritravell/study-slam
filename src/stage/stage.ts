@@ -6,6 +6,8 @@ import type { Live } from '../net/live';
 import { Board, type BoardView } from './board';
 import { labelTexture } from './label';
 import { Contestant, type Mood, type Person } from './contestant';
+import { thinFur } from './fur';
+import { FurPace } from './furPace';
 import { Studio } from './studio';
 import { Buzzer, H, TEAL, W, floor, frameShape, glow, place } from './furniture';
 import { BUZZER, type Look, type StageEvent, type World } from './layout';
@@ -173,6 +175,8 @@ export class Stage {
     });
   }
 
+  private pace = new FurPace();
+
   /** Draws somebody's face in this part of the page, over the stage. Call it after `render`. */
   renderFace(id: string, part: Element) {
     const person = this.find(id);
@@ -229,6 +233,8 @@ export class Stage {
   }
 
   render(world: World, hands: HandState[], tMs: number) {
+    this.pace.seen(tMs);
+    thinFur(this.pace.share);
     const since = (then: number, length: number) => Math.max(0, 1 - (tMs - then) / length);
     const press = since(this.pressedAt, 420);
     const drop = since(this.droppedAt, 600);

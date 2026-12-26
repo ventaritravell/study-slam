@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHOICES, DEFAULT, loadCharacter, saveCharacter, surprise } from '../src/character';
+import { CHOICES, DEFAULT, loadCharacter, saveCharacter, surprise, tidyCharacter } from '../src/character';
 import { STRINGS } from '../src/i18n';
 
 const store = (value: string | null) => ({ value, getItem() { return this.value; }, setItem(_: string, v: string) { this.value = v; } });
@@ -42,4 +42,7 @@ it('a browser that refuses even to look at storage does not stop the game', () =
   } finally {
     Reflect.deleteProperty(globalThis, 'localStorage');
   }
+});
+it('a face that is no longer offered becomes the default one', () => {
+  expect(tidyCharacter({ face: 'scarf', skin: 3 })).toEqual({ ...DEFAULT, skin: 3 });
 });

@@ -4,6 +4,7 @@ import { CHOICES, DEFAULT, type Character } from '../character';
 import { jointTurns, poseFromCurls, type HandPose } from '../hands/pose';
 import type { HandState } from '../hands/types';
 import { FINGER, FINGER_CHAINS, REST_SPREADS, REST_THUMB, THUMB, THUMB_CHAIN, sculptHand } from './handShape';
+import { furPaint, furShape } from './fur';
 import { meet } from './touch';
 
 const SCALE = 1.26; // stage units from wrist to middle knuckle
@@ -36,6 +37,8 @@ export class RealHand {
   private arm = { value: new THREE.Color() };
   private skin = fading(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.46, clearcoat: 0.18, clearcoatRoughness: 0.5 }));
   private rolled = fading(new THREE.MeshPhysicalMaterial({ roughness: 0.5 }));
+  private fur: THREE.MeshStandardMaterial;
+  private coat: THREE.SkinnedMesh;
   private outline = fading(new THREE.MeshBasicMaterial({ color: OUTLINE, side: THREE.BackSide }));
   private cloth = fading(new THREE.MeshStandardMaterial({ roughness: 0.85 }));
   private longCloth = fading(new THREE.MeshStandardMaterial({ roughness: 0.85 }));
@@ -52,6 +55,7 @@ export class RealHand {
   private angles: number[][];
   private thumb: THREE.Vector3[];
   private touch = [0, 0, 0, 0];
+  private gloved = false;
   private left: boolean;
   /** Where the arm ends, below the wrist. */
   readonly hem = new THREE.Vector3();
@@ -87,7 +91,12 @@ export class RealHand {
     const line = new THREE.SkinnedMesh(shape, this.outline);
     line.bind(skeleton, skin.bindMatrix);
     line.frustumCulled = false;
-    this.hand.add(skin);
+    const layers = this.shoulder ? 9 : 16; // the hands of the others are small
+    this.fur = furPaint(0xffffff, { length: 0.07, fine: 42, layers });
+    this.coat = new THREE.SkinnedMesh(furShape(shape, layers), this.fur);
+    this.coat.bind(skeleton, skin.bindMatrix);
+    this.coat.frustumCulled = false;
+    this.hand.add(skin, this.coat);
     if (!shoulder) {
       this.hand.add(line);
       this.gloveParts.push(line);
@@ -130,6 +139,7 @@ export class RealHand {
     this.group.add(this.hand, this.cuff, this.lower, this.upper, this.elbow);
     for (const sleeve of [this.lower, this.upper, this.elbow]) sleeve.visible = !shoulder;
     this.group.traverse((o) => (o.castShadow = o.receiveShadow = true));
+    this.coat.castShadow = this.coat.receiveShadow = false;
     skin.receiveShadow = false; // fingers this close together only throw ragged shadows on each other
     for (const part of this.gloveParts) part.castShadow = part.receiveShadow = false;
     this.group.visible = false;
@@ -206,21 +216,23 @@ export class RealHand {
 
   /** Frees what only this hand uses. Its shape is shared. */
   dispose() {
-    for (const m of [this.skin, this.rolled, this.outline, this.cloth, this.longCloth, this.plain, this.hemPaint, ...this.others]) m.dispose();
+    for (const m of [this.skin, this.fur, this.rolled, this.outline, this.cloth, this.longCloth, this.plain, this.hemPaint, ...this.others]) m.dispose();
   }
 
   wear({ hand, skin, glove, clothes, object }: Character) {
     const gloved = hand === 'glove';
     const colour = new THREE.Color(gloved ? CHOICES.glove[glove].color : CHOICES.skin[skin].color);
     this.skin.color.copy(colour);
+    this.fur.color.copy(colour);
+    this.gloved = gloved;
     this.arm.value.set(CHOICES.skin[skin].color);
     this.rolled.color.copy(colour);
-    this.skin.vertexColors = !gloved;
+    this.skin.vertexColors = false;
     this.skin.needsUpdate = true;
-    this.skin.roughness = gloved ? 0.62 : 0.46;
-    // A glove shades towards violet at its edges; skin glows warm, more so when it is light.
-    if (gloved) this.rim.value.set(0x8a5cff).multiplyScalar(0.5);
-    else this.rim.value.copy(colour).lerp(new THREE.Color(0xff7a3c), 0.45).multiplyScalar(0.5);
+    this.skin.roughness = gloved ? 0.62 : 1;
+    this.skin.clearcoat = gloved ? 0.18 : 0;
+    // A glove shades towards violet at its edges. Under the fur the skin has no shine.
+    this.rim.value.set(gloved ? 0x8a5cff : 0).multiplyScalar(0.5);
     for (const part of this.gloveParts) part.visible = gloved;
     for (const [name, { parts, band }] of this.objects) {
       for (const part of parts) part.visible = name === object;
@@ -242,6 +254,7 @@ export class RealHand {
     this.group.visible = this.opacity > 0.01;
     if (!this.group.visible) return;
     for (const m of [this.skin, this.rolled, this.outline, this.cloth, this.longCloth, this.plain, this.hemPaint, ...this.others]) m.opacity = this.opacity;
+    this.coat.visible = !this.gloved && this.opacity > 0.9; // hairs cannot fade
     this.size += (size - this.size) * 0.15;
 
     if (state.visible) this.follow(state.pose ?? poseFromCurls(state.fingers), state.pose !== null);
