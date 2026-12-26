@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GestureTracker } from '../src/hands/gestures';
 import type { HandState } from '../src/hands/types';
 import { FRAME, fakeHand, frame } from './fakeHand';
+import { REAL } from './realHands';
 
 type Pose = NonNullable<Parameters<typeof fakeHand>[0]>;
 const SIGNS: [string, Pose][] = [
@@ -30,6 +31,12 @@ describe('signs', () => {
     expect(last.sign?.name).toBe(name);
     expect(last.sign!.ms).toBeGreaterThan(800);
     expect(last.sign!.ms).toBeLessThan(1050);
+  });
+  it.each([['thumbsUp', 'thumbsUp'], ['one', 'one'], ['two', 'two'], ['fist', null]] as const)('a photo of a real hand, %s, is read as %s', (photo, sign) => {
+    const tracker = new GestureTracker();
+    let last!: HandState;
+    for (let i = 0; i < 30; i++) last = tracker.update(frame(1000 + i * FRAME, REAL[photo]));
+    expect(last.sign?.name ?? null).toBe(sign);
   });
   it.each([0, 1, 2, 3])('%i: counting fingers works with the thumb out too, except four, which would be an open hand', (i) => {
     const { last } = show([{ ...SIGNS[i][1], thumb: 'out' }, 500]);

@@ -105,8 +105,9 @@ export class GestureTracker {
     this.state.y = this.smoothY.filter(reachY(at.y), t);
     this.state.pose = this.poser.update(hand.world);
     this.state.fingers = fingerCurls(hand.world);
-    this.grab(this.state.fingers);
-    this.state.sign = this.signs.update(this.steady() ? readSign(hand.image, this.state.fingers, this.size) : null, t);
+    const sign = readSign(hand.image, this.state.fingers, this.size);
+    this.grab(this.state.fingers, sign === 'thumbsUp');
+    this.state.sign = this.signs.update(this.steady() ? sign : null, t);
     this.state.slam = this.swing(at, aspect);
   }
 
@@ -117,10 +118,11 @@ export class GestureTracker {
     return Math.hypot(b.x - a.x, b.y - a.y) / this.size <= (SIGN_SPEED * (b.t - a.t)) / 1000 + 0.05;
   }
 
-  private grab([, index, middle, ring, little]: number[]) {
+  /** A thumbs up looks like a fist, but does not start a grab. It does not end one either: thumbs wander. */
+  private grab([, index, middle, ring, little]: number[], thumbsUp: boolean) {
     const amount = (index + middle + ring + little) / 4;
     this.state.curl = amount;
-    const wants = index > POINTING && amount > (this.state.grabbing ? RELEASE_CURL : GRAB_CURL);
+    const wants = (this.state.grabbing || !thumbsUp) && index > POINTING && amount > (this.state.grabbing ? RELEASE_CURL : GRAB_CURL);
     this.changing = wants === this.state.grabbing ? 0 : this.changing + 1;
     if (this.changing >= CONFIRM_FRAMES) {
       this.state.grabbing = wants;

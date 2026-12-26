@@ -277,7 +277,7 @@ export class RealHand {
 
     const way = mirror(straight.applyQuaternion(bend));
     const hem = wrist.clone().addScaledVector(way, HEM * scale);
-    const elbow = wrist.clone().addScaledVector(way, 3.1 * scale);
+    const elbow = wrist.clone().addScaledVector(way, 4 * scale);
     this.cuff.position.copy(hem);
     this.cuff.quaternion.setFromUnitVectors(Z, way);
     this.cuff.scale.setScalar(scale);

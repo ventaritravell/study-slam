@@ -9,6 +9,14 @@ export const hand = { x: 320, y: 190, shown: true, up: [1, 1, 1, 1, 1], turn: 0 
 /** The other hand, drawn as its mirror image. */
 export const other = { x: 480, y: 220, shown: false, up: [1, 1, 1, 1, 1], turn: 0 };
 export let stream;
+/** Photos of real hands instead of the drawing: [{ image, x, y, height, mirror }]. */
+export const photos = [];
+/** Google's own pictures for testing its hand tracker, such as 'victory' or 'thumb_up'. */
+export async function photo(name) {
+  const file = await fetch(`https://storage.googleapis.com/mediapipe-assets/${name}.jpg`);
+  if (!file.ok) throw new Error(`${name}: ${file.status}`);
+  return createImageBitmap(await file.blob());
+}
 
 function line(width, ...points) {
   g.lineWidth = width;
@@ -20,6 +28,15 @@ function paint() {
   requestAnimationFrame(paint);
   g.fillStyle = '#8d9aa5';
   g.fillRect(0, 0, 640, 480);
+  for (const { image, x, y, height, mirror } of photos) {
+    const width = (image.width / image.height) * height;
+    g.save();
+    g.translate(x, y);
+    if (mirror) g.scale(-1, 1);
+    g.drawImage(image, -width / 2, -height / 2, width, height);
+    g.restore();
+  }
+  if (photos.length) return;
   draw(hand, 1);
   draw(other, -1);
 }

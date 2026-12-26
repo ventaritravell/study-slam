@@ -1,3 +1,4 @@
+import { REAL } from './realHands';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BothHands, clearestSign } from '../src/hands/both';
 import { NO_HAND, type Hand, type HandState } from '../src/hands/types';
@@ -67,5 +68,27 @@ describe('the sign that counts', () => {
   });
   it('is none while two hands show different numbers', () => {
     expect(clearestSign([signing('one', 900), signing('two', 300)])).toBeNull();
+  });
+});
+
+describe('signs of real hands, as the game sees them', () => {
+  const hold = (...steps: [Hand, number][]) => {
+    const both = new BothHands();
+    let t = 1000;
+    let last = both.update(frame(t));
+    for (const [hand, pictures] of steps) for (let i = 0; i < pictures; i++) last = both.update(frame((t += FRAME), hand));
+    return last;
+  };
+  it.each([['thumbsUp', 'thumbsUp'], ['one', 'one'], ['two', 'two'], ['fist', null]] as const)('%s counts as %s', (photo, sign) => {
+    expect(clearestSign(hold([REAL[photo], 30]))?.name ?? null).toBe(sign);
+  });
+  it('a thumbs up does not grab, a fist does', () => {
+    expect(hold([REAL.thumbsUp, 30])[0].grabbing).toBe(false);
+    expect(hold([REAL.fist, 30])[0].grabbing).toBe(true);
+  });
+  it('a carried block is not dropped, and nothing is signed, when the thumb moves up', () => {
+    const hands = hold([REAL.fist, 20], [REAL.thumbsUp, 20]);
+    expect(hands[0].grabbing).toBe(true);
+    expect(clearestSign(hands)).toBeNull();
   });
 });

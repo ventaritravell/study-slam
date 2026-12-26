@@ -62,6 +62,7 @@ export class Stage {
     this.backdrop = backdropMaterial();
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(70, 40), this.backdrop);
     wall.position.z = -9;
+    wall.renderOrder = -3;
     this.scene.add(wall);
 
     const floor = new THREE.Mesh(
@@ -70,6 +71,9 @@ export class Stage {
     );
     floor.position.set(0, -5.05, -1.5);
     floor.receiveShadow = true;
+    // Arms reach up from below the picture, so the floor must not hide them. It still hides the buzzer when that sinks.
+    floor.material.depthWrite = false;
+    floor.renderOrder = -1;
     const rim = new THREE.Mesh(new THREE.TorusGeometry(9.6, 0.07, 10, 120), new THREE.MeshBasicMaterial({ color: TEAL }));
     rim.rotation.x = Math.PI / 2;
     rim.position.set(0, -4.7, -1.5);
@@ -100,6 +104,7 @@ export class Stage {
     this.buzzerHeight = at.y - 0.35;
     this.buzzer.position.set(at.x, this.buzzerHeight, -0.6);
     this.buzzer.rotation.x = 0.3;
+    this.buzzer.traverse((part) => (part.renderOrder = -2));
     this.scene.add(this.buzzer);
 
     const key = new THREE.SpotLight(0xfff1cf, 420, 40, 0.62, 0.6);
