@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MARKINGS } from './animals';
 
 /** How much of the fur is drawn: 1 is all its layers. The same for all fur. */
 const share = { value: 1 };
@@ -40,13 +41,13 @@ type FurLook = {
   under?: [number, number, number];
   /** And around the face: how high it is, half its width and half its height. */
   face?: [number, number, number];
-  /** Rosy cheeks: how far from the middle and how high. */
-  cheeks?: [number, number];
+  /** Which markings of an animal, or 0 for one plain colour. */
+  marks?: number;
 };
 
 export type Fur = THREE.MeshStandardMaterial & { below: { value: number } };
 
-export function furPaint(color: number, { length, fine, layers, stretch = 1, under = [9e3, 9e3, 9e3], face = [9e3, 1, 1], cheeks = [9e3, 9e3] }: FurLook): Fur {
+export function furPaint(color: number, { length, fine, layers, stretch = 1, under = [9e3, 9e3, 9e3], face = [9e3, 1, 1], marks = 0 }: FurLook): Fur {
   /** Only what is lower than this has hair: the arm under a glove. */
   const below = { value: 9e3 };
   // Soft edges come from the same smoothing that the rest of the picture has.
@@ -55,7 +56,7 @@ export function furPaint(color: number, { length, fine, layers, stretch = 1, und
   paint.customProgramCacheKey = () => 'fur';
   paint.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { furLength: { value: length }, furFine: { value: fine }, furLayers: { value: layers }, furShare: share, furStretch: { value: stretch }, furBelow: below,
-      furUnder: { value: new THREE.Vector3(...under) }, furFace: { value: new THREE.Vector3(...face) }, furCheeks: { value: new THREE.Vector2(...cheeks) } });
+      furUnder: { value: new THREE.Vector3(...under) }, furFace: { value: new THREE.Vector3(...face) }, furMarks: { value: marks } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         uniform float furLength; uniform float furLayers; uniform float furShare; uniform float furStretch; uniform vec3 furUnder; uniform vec3 furFace; varying vec3 root; varying float up;`)
@@ -71,7 +72,8 @@ export function furPaint(color: number, { length, fine, layers, stretch = 1, und
         vec3 transformed = position + grown / vec3(1., furStretch, 1.);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float furFine; uniform float furStretch; uniform float furBelow; uniform vec2 furCheeks; varying vec3 root; varying float up;
+        uniform float furFine; uniform float furStretch; uniform float furBelow; uniform int furMarks; varying vec3 root; varying float up;
+        ${MARKINGS}
         float dice(vec3 p) { p = fract(p * .3183 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (root.y > furBelow) discard;
@@ -84,13 +86,25 @@ export function furPaint(color: number, { length, fine, layers, stretch = 1, und
         float blur = clamp(length(fwidth(at)) * .5, .05, .5);
         diffuseColor.a = up > tall ? 0. : smoothstep(thick + blur, thick - blur, away);
         if (diffuseColor.a < .1) discard;
-        diffuseColor.rgb *= mix(.58, 1.14, up) * (.9 + .2 * dice(cell + 3.));
-        float rosy = root.z > 0. ? 1. - smoothstep(.05, .3, length(vec2(abs(root.x) - furCheeks.x, root.y - furCheeks.y))) : 0.;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.95, .2, .22), .5 * rosy);`)
+        diffuseColor.rgb = markings(furMarks, root, diffuseColor.rgb);
+        diffuseColor.rgb *= mix(.58, 1.14, up) * (.9 + .2 * dice(cell + 3.));`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         // Light shines through the tips around the edge.
         float edge = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.4);
-        totalEmissiveRadiance += edge * up * mix(diffuseColor.rgb, vec3(1.), .55) * .7;`);
+        totalEmissiveRadiance += edge * up * mix(diffuseColor.rgb, vec3(1.), .25) * .45;`);
+  };
+  return paint;
+}
+
+/** The skin under that fur, in the same colours but darker, like the roots. */
+export function hidePaint(marks: number) {
+  const paint = new THREE.MeshStandardMaterial({ roughness: 1 });
+  paint.customProgramCacheKey = () => 'hide';
+  paint.onBeforeCompile = (shader) => {
+    shader.uniforms.furMarks = { value: marks };
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 root;').replace('#include <begin_vertex>', '#include <begin_vertex>\nroot = position;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nuniform int furMarks; varying vec3 root;\n${MARKINGS}`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = markings(furMarks, root, diffuseColor.rgb) * .62;');
   };
   return paint;
 }

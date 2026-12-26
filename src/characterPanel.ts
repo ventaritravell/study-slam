@@ -6,13 +6,13 @@ type Row = { title: Key; part: keyof Character; options: { value: string | numbe
 const hex = (color: number) => '#' + color.toString(16).padStart(6, '0');
 
 function rows(now: Character): Row[] {
-  const words = (part: 'face' | 'hand' | 'clothes' | 'object') => CHOICES[part].map((value) => ({ value, name: `wear_${value}` as Key }));
-  const paint = (part: 'skin' | 'glove') => CHOICES[part].map(({ name, color }, value) => ({ value, color, name: `${part}_${name}` as Key }));
-  const colour = now.hand === 'glove' ? 'glove' : 'skin';
+  const words = (part: 'face' | 'hat' | 'hand' | 'clothes' | 'object') => CHOICES[part].map((value) => ({ value, name: `wear_${value}` as Key }));
+  const paint = () => CHOICES.glove.map(({ name, color }, value) => ({ value, color, name: `glove_${name}` as Key }));
   return [
     { title: 'chooseFace', part: 'face', options: words('face') },
+    { title: 'chooseHat', part: 'hat', options: words('hat') },
     { title: 'chooseHand', part: 'hand', options: words('hand') },
-    { title: 'chooseColour', part: colour, options: paint(colour) },
+    ...(now.hand === 'glove' ? [{ title: 'chooseColour', part: 'glove', options: paint() } as const] : []),
     { title: 'chooseClothes', part: 'clothes', options: words('clothes') },
     { title: 'chooseObject', part: 'object', options: words('object') },
   ];

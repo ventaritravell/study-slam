@@ -171,6 +171,7 @@ export class Stage {
       group.rotation.y = turn;
       group.scale.setScalar(size);
       group.visible = this.cast !== 'match' || i !== mine || n === 1;
+      person.crowded = n > 1;
       person.render(tMs, this.calm, this.cast === 'match');
     });
   }

@@ -21,9 +21,9 @@ const poses = [
   [[0,1,1,1,1], q(0,1.3,.2)], [[0,0,0,0,0], q(0,Math.PI,0)], [[.5,.5,.4,.3,.3], q(-.9,.2,0)], [[0,0,0,0,0], q(0,0,.9), true],
 ];
 const began = performance.now();
-const D = { hand: 'bare', skin: 0, glove: 0, clothes: 'stripes', object: 'nothing' };
+const D = { face: 'raccoon', hat: 'nothing', hand: 'bare', glove: 0, clothes: 'stripes', object: 'nothing' };
 const looks = [D, { ...D, hand: 'glove', clothes: 'varsity' }, { ...D, clothes: 'hoodie', object: 'ring' }, { ...D, hand: 'glove', object: 'watch', clothes: 'space' },
-  { ...D, skin: 3, object: 'beads', clothes: 'varsity' }, { ...D, hand: 'glove', glove: 3, object: 'bolt', clothes: 'hoodie' }, { ...D, skin: 5, clothes: 'space', object: 'watch' }, { ...D, skin: 2, object: 'bolt' }];
+  { ...D, object: 'beads', clothes: 'varsity' }, { ...D, hand: 'glove', glove: 3, object: 'bolt', clothes: 'hoodie' }, { ...D, clothes: 'space', object: 'watch' }, { ...D, object: 'bolt' }];
 const half = Number(location.hash.slice(1) || 0) * 4;
 const hands = poses.slice(half, half + 4).map(([curls, palm, left], i) => {
   const hand = new RealHand(1); scene.add(hand.group); hand.wear(looks[(i + half) % looks.length]);

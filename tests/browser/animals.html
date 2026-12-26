@@ -1,0 +1,35 @@
+<!doctype html>
+<title>The animals and their desks</title>
+<style>html, body { margin: 0; height: 100%; } canvas { width: 100%; height: 100vh; display: block; }</style>
+<!-- ?cast=match shows them behind their desks. In the console: hit(1) lets all press blue, at(ms) freezes the picture that long after it. -->
+<canvas></canvas>
+<script type="module">
+  import { Stage } from '/src/stage/stage.ts';
+  import { World } from '/src/stage/layout.ts';
+  import { NO_HAND } from '/src/hands/types.ts';
+  const D = { face: 'raccoon', hat: 'nothing', hand: 'bare', glove: 0, clothes: 'fur', object: 'nothing' };
+  const looks = [D, { ...D, face: 'panda', hat: 'party' }, { ...D, face: 'hedgehog', hat: 'crown', object: 'horn' }, { ...D, face: 'wombat', object: 'leaf' }];
+  const ask = new URLSearchParams(location.search);
+  if (ask.has('dressed')) looks.forEach((l, i) => Object.assign(l, { clothes: ['stripes', 'varsity', 'hoodie', 'space'][i], hand: i % 2 ? 'glove' : 'bare' }));
+  const stage = new Stage(document.querySelector('canvas'));
+  const match = ask.get('cast') === 'match';
+  stage.cast = match ? 'match' : 'aside';
+  const colours = ['#ffd23f', '#5ff2e6', '#ff9cc8', '#9b82f5', '#f47f5e'];
+  const people = looks.map((look, i) => ({ id: `p${i}`, name: ['Ana', 'Bo', 'Cleo', 'Dan'][i], colour: colours[i], look }));
+  const me = Number(ask.get('me') ?? 0);
+  if (match) stage.me = `p${me}`;
+  stage.invite(people);
+  stage.wear(looks[me]);
+  const world = new World();
+  let now = performance.now(), frozen = false;
+  const live = (hits, hand) => ({ hands: [hand ? { ...NO_HAND, visible: true, fingers: [0, 0, 0, 0, 0], ...hand } : NO_HAND, NO_HAND], pads: 4, chosen: 0, blocks: [], hits });
+  const own = ask.has('hand') ? { ...NO_HAND, visible: true, x: 0.72, y: 0.5, fingers: [0, 0, 0, 0, 0] } : NO_HAND;
+  const draw = () => stage.render(world, [own, NO_HAND], now);
+  window.stage = stage;
+  window.feel = (mood) => people.forEach((p) => stage.feel(p.id, mood, null));
+  window.see = (hits, hand) => people.forEach((p) => stage.did(p.id, live(hits, hand), now));
+  window.at = (ms) => { frozen = true; for (let i = 0; i < ms; i += 16) { now += 16; draw(); } };
+  window.hit = (n, hand) => { frozen = true; see([], hand); at(500); see([n], hand); at(240); };
+  see([]);
+  requestAnimationFrame(function frame(t) { requestAnimationFrame(frame); if (!frozen) now = t; draw(); });
+</script>

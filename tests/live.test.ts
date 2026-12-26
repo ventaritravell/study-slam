@@ -61,7 +61,7 @@ describe('in a room', () => {
     let t = 0;
     const seen: Record<string, [string, Live][]> = { Lola: [], Max: [], Ana: [] };
     const events = (name: string) => ({ changed() {}, started() {}, lost() {}, seen: (id: string, live: Live) => void seen[name].push([id, live]) });
-    const host = new HostRoom('Lola', events('Lola'), () => t, { ...DEFAULT, skin: 3 });
+    const host = new HostRoom('Lola', events('Lola'), () => t, { ...DEFAULT, glove: 3 });
     const join = (name: string, look = DEFAULT) => {
       const [a, b]: Link[] = [0, 1].map(() => ({ send() {}, close() {}, onMessage() {}, onClose() {} }));
       a.send = (m) => b.onMessage(m);
@@ -91,7 +91,7 @@ describe('in a room', () => {
   });
   it('shows friends the character each one chose', () => {
     const { host, ana } = setUp();
-    expect(ana.members.map((m) => [m.look.skin, m.look.clothes])).toEqual([[3, 'fur'], [0, 'space'], [0, 'fur']]);
+    expect(ana.members.map((m) => [m.look.glove, m.look.clothes])).toEqual([[3, 'fur'], [0, 'space'], [0, 'fur']]);
     expect(host.members[1].look.clothes).toBe('space');
   });
 });

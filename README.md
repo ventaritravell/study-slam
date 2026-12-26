@@ -39,7 +39,7 @@ match, each on your own computer. There is no voice in the game yet, so talk on 
 | Throw a block | Swing your fist and open it on the way, towards the ring, a frame or your other hand | |
 | Go on | Thumbs up | Enter |
 
-The game is in English and Spanish. Before you start, "Change character" lets you pick a hand, a glove, clothes and an object.
+The game is in English and Spanish. Before you start, "Change character" lets you pick an animal (raccoon, red panda, hedgehog or wombat), a hat, a glove, clothes and something to hold.
 
 `npm test` runs the tests, `npm run check` checks the types, `npm run build` makes the site and `sh scripts/publish.sh` puts it online.
 

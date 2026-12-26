@@ -577,7 +577,7 @@ $('#naming').onsubmit = (e) => {
   e.preventDefault();
   if ($('#create').hidden) return $('#join').click(); // came with an invite: Enter joins
   void enter(async (name) => {
-    const mine = new HostRoom(name, roomEvents, clock, loadCharacter());
+    const mine = new HostRoom(name, roomEvents, clock, look);
     const opened = await openRoom((link) => mine.accept(link));
     roomCode = opened.code;
     hangUp = opened.close;
@@ -593,7 +593,7 @@ $('#joining').onsubmit = (e) => {
     const line = await joinRoom(code);
     roomCode = code;
     hangUp = line.close;
-    room = new FriendRoom(name, token(), line.link, roomEvents, clock, loadCharacter());
+    room = new FriendRoom(name, token(), line.link, roomEvents, clock, look);
   });
 };
 

@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CHOICES, type Character } from '../character';
+import type { Character } from '../character';
 import { NO_HAND, type HandState } from '../hands/types';
 import type { Live } from '../net/live';
-import { furPaint, furShape } from './fur';
+import { ANIMALS, CLAY, WOMBAT, bodyLine, crownShape, earShape, footShape, headShape, heldThing, shellShape, spineShape, tailShape } from './animals';
+import { DESK, armFor, buttonX, hover, pressArm, pressing, pushed } from './deskPlan';
+import { furPaint, furShape, hidePaint } from './fur';
 import { COLOURS, NIGHT, poster } from './label';
-import { BUZZER, colourPads } from './layout';
 import { CLOTHES, RealHand, between } from './realHand';
 
 /** Someone who stands on the stage. The ghost is who you play against when you are alone. */
@@ -15,24 +16,22 @@ export type Mood = 'calm' | 'happy' | 'sad' | 'thinking';
 
 /** Sizes are in the person's own units, with the floor at 0. */
 const HEAD = 3.72; // of the ghost
-const SHOULDER = new THREE.Vector3(0.78, 2.45, 0.1);
+const SHOULDER = new THREE.Vector3(0.8, 2.3, 0.15);
 const ARM = 0.85; // each half
-const TOP = { y: 2.02, z: 1.4 }; // of the desk
-const HAND_SIZE = 0.58;
-const TOP_FROM_TO = [0.95, 2.7]; // where a top begins and ends on the body
+const HAND_SIZE = 0.5;
+const TOP_FROM_TO = [0.95, 2.62]; // where a top begins and ends on the body
 const LAYERS = 12; // of fur
-const DEEP = 0.82; // their bodies are a little flat
-const PRESS_MS = 420;
+const DEEP = 0.86; // their bodies are a little flat
 const EASE = 0.3;
+/** How far the buttons stand up from the top of the desk. */
+const RED_UP = 0.1;
+const KEY_UP = 0.12;
+/** One finger out, to press a small button, and a flat hand for the big one. */
+const FINGER_OUT = [0.8, 0, 0.95, 0.95, 0.95];
+const OPEN = [0.15, 0.05, 0.05, 0.05, 0.05];
+const FIST = [0.9, 0.85, 0.85, 0.85, 0.85];
 /** Hands that are not seen hold on to the desk. */
 const REST: HandState = { ...NO_HAND, visible: true, fingers: [0.8, 0.9, 0.9, 0.9, 0.9] };
-
-type Shape = { outline: number[][]; face: number; apart: number };
-/** Two bodies, each a line from the bottom to the top that is turned around: [how wide, how high]. Then how high the eyes are and how far from the middle. */
-const PEAR: Shape = { outline: [[0, 0.3], [0.7, 0.34], [1.03, 0.75], [1.16, 1.4], [1.07, 2.05], [0.89, 2.65], [0.76, 3.1], [0.71, 3.55], [0.56, 3.98], [0.3, 4.2], [0, 4.26]], face: 3.3, apart: 0.15 };
-const PEBBLE: Shape = { outline: [[0, 0.3], [0.7, 0.33], [0.93, 0.62], [0.98, 1.3], [0.97, 2.2], [0.96, 2.95], [0.88, 3.45], [0.66, 3.82], [0.34, 3.98], [0, 4.02]], face: 2.98, apart: 0.24 };
-const BODY: Record<Character['face'], Shape> = { puff: PEAR, pebble: PEBBLE, horns: PEAR, ears: PEBBLE, glasses: PEBBLE, cap: PEAR };
-const CAP = 3.62;
 
 type Solid = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 const ball = new THREE.SphereGeometry(1, 28, 20);
@@ -56,11 +55,16 @@ export class Contestant {
   private brows: THREE.Object3D[] = [];
   private mouth!: THREE.Object3D;
   private mouths: Partial<Record<Mood, THREE.Object3D>> = {};
-  private skin: THREE.Material | null = null;
+  /** Where the hands are: like the player's in a mirror, so their palms are towards us and their fingers go down onto the desk. */
+  private front = new THREE.Group();
+  /** Furry parts, and which markings they have. */
+  private hides = new Map<THREE.Material, number>();
+  private arm = 0;
+  private holds = false;
   private red!: Solid;
   private buttons: Solid[] = [];
   private pressed = [-Infinity, -Infinity, -Infinity, -Infinity, -Infinity];
-  private reach = [0, 1].map(() => ({ to: new THREE.Vector3(), at: -Infinity }));
+  private reach = [0, 1].map(() => ({ hit: 0, at: -Infinity }));
   private sleeved = false;
   private live: Live = { hands: [NO_HAND, NO_HAND], pads: 0, chosen: 0, blocks: [], hits: [] };
   private own: { dispose(): void }[] = [];
@@ -69,15 +73,19 @@ export class Contestant {
   mood: Mood = 'calm';
   /** Where they look, -1 left to 1 right. */
   gaze = 0;
+  /** With others beside them they keep their arms close. */
+  crowded = false;
 
   constructor(readonly person: Person) {
     const { look, colour, name } = person;
+    this.front.scale.z = -1;
+    this.body.add(this.front);
     this.group.add(this.body, this.desk);
     if (look === 'ghost') this.makeGhost();
-    else this.makeCreature(look, colour);
+    else this.makeCreature(look);
     this.makeDesk(name, colour);
     // What never moves by itself becomes one shape for each paint: far fewer things to draw.
-    const moving = new Set<THREE.Object3D>([...this.eyes, ...this.brows, this.mouth, this.head, this.trunk, this.red, ...this.buttons, ...this.stubs, ...this.hands.map((h) => h.group), ...this.arms.flatMap((a) => Object.values(a))]);
+    const moving = new Set<THREE.Object3D>([...this.eyes, ...this.brows, this.mouth, this.head, this.trunk, this.front, this.red, ...this.buttons, ...this.stubs, ...this.hands.map((h) => h.group), ...this.arms.flatMap((a) => Object.values(a))]);
     for (const part of [this.body, this.trunk, this.head, this.desk]) this.fuse(part, moving);
     if (look !== 'ghost') this.growFur(look);
     this.group.traverse((part) => (part.castShadow = false));
@@ -110,24 +118,26 @@ export class Contestant {
     if (on) this.desk.visible = false;
   }
 
-  private growFur({ skin, face, clothes }: Character) {
-    const colour = CHOICES.skin[skin].color;
+  private growFur({ face, clothes }: Character) {
+    const build = ANIMALS[face];
     const wear = (part: THREE.Mesh, fur: THREE.Material) => {
       const coat = new THREE.Mesh(furShape(part.geometry, LAYERS), fur);
       coat.frustumCulled = false;
       part.add(coat);
     };
-    const { face: high, apart } = BODY[face];
-    const top = clothes === 'fur' ? [9e3, 9e3] : TOP_FROM_TO;
-    const fur = furPaint(colour, {
-      length: 0.13, fine: 27, layers: LAYERS, under: [top[0], top[1], face === 'cap' ? CAP : 9e3],
-      face: [high - 0.08, apart + 0.2, 0.3], cheeks: face === 'pebble' || face === 'ears' ? [apart + 0.24, high - 0.13] : undefined,
-    });
-    this.own.push(fur);
-    for (const part of [...this.trunk.children]) if (part instanceof THREE.Mesh && part.material === this.skin) wear(part, fur);
-    if (clothes !== 'fur') return;
-    const arm = furPaint(colour, { length: 0.1, fine: 27, layers: LAYERS, stretch: ARM });
-    const elbow = furPaint(colour, { length: 0.1, fine: 27, layers: LAYERS });
+    const under = clothes === 'fur' ? undefined : ([...TOP_FROM_TO, 9e3] as [number, number, number]);
+    for (const from of [this.trunk, this.head])
+      for (const part of [...from.children]) {
+        const marks = part instanceof THREE.Mesh ? this.hides.get(part.material) : undefined;
+        if (marks === undefined) continue;
+        const onHead = from === this.head;
+        const fur = furPaint(0xffffff, { length: 0.11, fine: 25, layers: LAYERS, marks, under: onHead ? undefined : under, face: onHead ? [build.eyes[1] - 0.08, build.eyes[0] + 0.2, 0.36] : undefined });
+        this.own.push(fur);
+        wear(part as THREE.Mesh, fur);
+      }
+    if (clothes !== 'fur' || face !== 'wombat') return;
+    const arm = furPaint(WOMBAT, { length: 0.09, fine: 27, layers: LAYERS, stretch: ARM });
+    const elbow = furPaint(WOMBAT, { length: 0.09, fine: 27, layers: LAYERS });
     this.own.push(arm, elbow);
     for (const { near, far, elbow: bend } of this.arms) for (const [part, paint] of [[near, arm], [far, arm], [bend, elbow]] as const) wear(part, paint);
   }
@@ -152,18 +162,29 @@ export class Contestant {
     return geometry;
   }
 
-  private makeCreature(look: Character, colour: string) {
-    const skin = (this.skin = this.paint(CHOICES.skin[look.skin].color, { roughness: 1 }));
+  private makeCreature(look: Character) {
     const { trunk, head } = this;
-    const { outline, face, apart } = BODY[look.face];
+    const build = ANIMALS[look.face];
+    const [headHide, bodyHide, tailHide] = build.marks.map((marks) => {
+      const paint = hidePaint(marks);
+      this.own.push(paint);
+      this.hides.set(paint, marks);
+      return paint;
+    });
+    const clay = this.paint(CLAY, { roughness: 0.8 });
     this.body.add(trunk);
-    const line = new THREE.SplineCurve(outline.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(48).map((p) => p.setX(Math.max(0, p.x)));
-    const wide = (y: number) => line.reduce((best, p) => (Math.abs(p.y - y) < Math.abs(best.y - y) ? p : best)).x;
-    this.add(trunk, this.shape(new THREE.LatheGeometry(line, 44)), skin, [0, 0, 0], [1, 1, DEEP]);
-    const foot = this.shape(new THREE.LatheGeometry([[0, 0], [0.3, 0], [0.37, 0.05], [0.39, 0.2], [0.39, 0.62]].map(([x, y]) => new THREE.Vector2(x, y)), 24));
-    for (const side of [-1, 1]) this.add(trunk, foot, skin, [side * 0.43, 0, 0.06]);
+    const line = bodyLine(build);
+    this.add(trunk, this.shape(new THREE.LatheGeometry(line, 36)), bodyHide, [0, 0, build.spines ? 0.12 : 0], [1, 1, DEEP]);
+    const foot = this.shape(footShape());
+    for (const side of [-1, 1]) this.add(trunk, foot, clay, [side * 0.46, 0, 0.12], [1, 1, 1], [0, side * 0.2, 0]);
+    if (build.tail) this.add(trunk, this.shape(tailShape()), tailHide, [0, 0, 0]);
+    if (build.spines) {
+      this.add(trunk, this.shape(shellShape()), this.paint(0x3a291e, { roughness: 1 }), [0, 0, 0]);
+      this.add(trunk, this.shape(spineShape()), this.paint(0xffffff, { vertexColors: true, roughness: 0.7 }), [0, 0, 0]);
+    }
 
-    let [sleeve, bend]: THREE.Material[] = [skin, skin];
+    let [sleeve, bend]: THREE.Material[] = [clay, clay];
+    if (look.face === 'wombat') sleeve = bend = this.paint(new THREE.Color(WOMBAT).multiplyScalar(0.6).getHex(), { roughness: 1 });
     this.sleeved = look.clothes !== 'fur';
     if (look.clothes !== 'fur') {
       const wear = CLOTHES[look.clothes];
@@ -171,86 +192,100 @@ export class Contestant {
       bend = this.paint(wear.colour, { roughness: 0.85 });
       const trim = this.paint(wear.hem, { roughness: 0.7 });
       const [from, to] = TOP_FROM_TO;
+      const z = build.spines ? 0.12 : 0;
       const top = line.filter((p) => p.y >= from && p.y <= to).map((p) => new THREE.Vector2(p.x + 0.05, p.y));
-      this.add(trunk, this.shape(new THREE.LatheGeometry(top, 44)), sleeve, [0, 0, 0], [1, 1, DEEP]);
-      for (const { x, y } of [top[0], top[top.length - 1]]) this.add(trunk, this.shape(new THREE.TorusGeometry(x, 0.06, 12, 44)), trim, [0, y, 0], [1, DEEP, 1], [Math.PI / 2, 0, 0]);
+      this.add(trunk, this.shape(new THREE.LatheGeometry(top, 44)), sleeve, [0, 0, z], [1, 1, DEEP]);
+      for (const { x, y } of [top[0], top[top.length - 1]]) this.add(trunk, this.shape(new THREE.TorusGeometry(x, 0.06, 12, 44)), trim, [0, y, z], [1, DEEP, 1], [Math.PI / 2, 0, 0]);
     }
 
-    head.position.y = face;
-    trunk.add(head);
-    /** On the front of the body, `out` in front of it. */
-    const front = (x: number, y: number, out: number) => [x, y, DEEP * Math.sqrt(Math.max(0, wide(face + y) ** 2 - x * x)) + out];
-    const dark = this.paint(0x120d16, { roughness: 0.12 });
+    head.position.set(...build.head.at);
+    this.body.add(head);
+    const [wide, high, deep] = build.head.size;
+    this.add(head, this.shape(headShape()), headHide, [0, 0, 0], build.head.size);
+    for (const { at, size } of build.fur) this.add(head, ball, headHide, at, size);
+    for (const { at, size } of build.clay) this.add(head, ball, clay, at, size);
+    if (build.ears) {
+      const ear = this.shape(earShape());
+      const { at: [x, y, z], size, lean } = build.ears;
+      for (const side of [-1, 1]) this.add(head, ear, headHide, [side * x, y, z], [size, size, size], [0, side * 0.25, -side * lean]);
+    }
+
+    /** How far the front of the head, or of what is on it, is at this place. */
+    const front = (x: number, y: number) =>
+      Math.max(...[{ at: [0, 0, 0], size: [wide, high, deep] }, ...build.fur, ...build.clay].map(({ at, size }) => at[2] + size[2] * Math.sqrt(Math.max(0, 1 - ((x - at[0]) / size[0]) ** 2 - ((y - at[1]) / size[1]) ** 2))));
+    const white = this.paint(0xfdfdf8, { roughness: 0.22, emissive: 0xfdfdf8, emissiveIntensity: 0.22 });
+    const dark = this.paint(0x0b0b0e, { roughness: 0.12 });
     const shine = this.paint(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.6 });
+    const [apart, up] = build.eyes;
+    const r = build.eyeSize;
     for (const side of [-1, 1]) {
       const eye = new THREE.Group();
-      const [x, y, z] = front(side * apart, 0, 0.05);
-      eye.position.set(x, y, z);
-      this.add(eye, ball, dark, [0, 0, 0], [0.085, 0.115, 0.07]);
-      this.add(eye, ball, shine, [0.025, 0.045, 0.058], [0.024, 0.028, 0.016]);
+      eye.position.set(side * apart, up, deep * Math.sqrt(1 - (apart / wide) ** 2 - (up / high) ** 2) + r * 0.62);
+      this.add(eye, ball, white, [0, 0, 0], [r, r, r]);
+      const pupil = new THREE.Group();
+      this.add(pupil, ball, dark, [0, 0, r * 0.74], [r * 0.46, r * 0.46, r * 0.32]);
+      this.add(pupil, ball, shine, [r * 0.16, r * 0.18, r * 1.03], [r * 0.12, r * 0.12, r * 0.06]);
+      eye.add(pupil);
       head.add(eye);
       this.eyes.push(eye);
+      this.pupils.push(pupil);
     }
-    this.makeMouths(look.face === 'puff' || look.face === 'glasses' || look.face === 'cap', front(0, -0.24, 0.07));
-    this.makeExtras(look.face, colour, skin, front);
+    this.makeMouths([0, build.mouth, front(0, build.mouth) + (look.face === 'raccoon' || look.face === 'wombat' ? 0.06 : 0.01)]);
+    this.makeHat(look, high);
 
-    this.hands = [1, -1].map((side) => new RealHand(side as 1 | -1, SHOULDER));
+    this.hands = [1, -1].map((side) => new RealHand(side as 1 | -1, SHOULDER.clone().setZ(-SHOULDER.z)));
     this.arms = this.hands.map((hand) => {
       hand.wear(look);
       hand.size = HAND_SIZE;
-      this.body.add(hand.group);
+      this.front.add(hand.group);
       return { far: this.add(this.body, limb, sleeve, [0, 0, 0]), near: this.add(this.body, limb, sleeve, [0, 0, 0]), elbow: this.add(this.body, joint, bend, [0, 0, 0]) };
     });
+    if (look.object === 'leaf' || look.object === 'horn') {
+      this.holds = true;
+      const thing = heldThing(look.object, (color, more) => this.paint(color, more));
+      thing.traverse((part) => part instanceof THREE.Mesh && this.shape(part.geometry));
+      this.hands[1].hold(thing);
+    }
   }
 
-  /** One for each mood: soft pink lips, or a thin line. */
-  private makeMouths(lips: boolean, at: number[]) {
-    const paint = lips ? this.paint(0xf06fa0, { roughness: 0.35 }) : this.paint(0x1a1020, { roughness: 0.4 });
-    const [thick, half] = lips ? [0.058, 0.2] : [0.03, 0.12];
+  /** One for each mood: a thin line, as if drawn into the clay. */
+  private makeMouths(at: number[]) {
+    const paint = this.paint(0x17171a, { roughness: 0.6 });
     this.mouth = new THREE.Group();
     this.mouth.position.set(at[0], at[1], at[2]);
     this.head.add(this.mouth);
-    const make = (mood: Mood, wide: number, deep: number) => {
+    const make = (mood: Mood, half: number, deep: number) => {
       const mouth = new THREE.Group();
-      for (const y of lips ? [0.045, -0.045] : [0]) {
-        const [a, b, c] = [[-wide, deep / 2], [0, -deep * 1.5], [wide, deep / 2]].map(([x, h]) => new THREE.Vector3(x, h + y, -x * x * 0.9));
-        this.add(mouth, this.shape(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, b, c), 20, thick, 10)), paint, [0, 0, 0]);
-        for (const end of [a, c]) this.add(mouth, ball, paint, end.toArray(), [thick, thick, thick]);
-      }
+      const [a, b, c] = [[-half, deep / 2], [0, -deep * 1.5], [half, deep / 2]].map(([x, h]) => new THREE.Vector3(x, h, -x * x * 1.4));
+      this.add(mouth, this.shape(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, b, c), 20, 0.022, 8)), paint, [0, 0, 0]);
+      for (const end of [a, c]) this.add(mouth, ball, paint, end.toArray(), [0.022, 0.022, 0.022]);
       this.mouth.add(mouth);
       this.mouths[mood] = mouth;
     };
-    make('calm', half, lips ? 0.06 : 0.012);
-    make('happy', half * 1.35, lips ? 0.12 : 0.13);
-    make('sad', half * 0.8, -0.09);
+    make('calm', 0.12, 0.02);
+    make('happy', 0.17, 0.1);
+    make('sad', 0.11, -0.07);
   }
 
-  private makeExtras(face: Character['face'], colour: string, skin: THREE.Material, front: (x: number, y: number, out: number) => number[]) {
-    const { trunk, head } = this;
-    if (face === 'horns') {
-      const horn = this.shape(new THREE.LatheGeometry([[0.17, 0], [0.16, 0.12], [0.12, 0.3], [0.06, 0.46], [0, 0.52]].map(([x, y]) => new THREE.Vector2(x, y)), 20));
-      for (const side of [-1, 1]) this.add(trunk, horn, this.paint(0xf3e3b8, { roughness: 0.45 }), [side * 0.4, 4, 0], [1, 1, 1], [0, 0, -side * 0.42]);
+  private makeHat({ hat, face }: Character, high: number) {
+    if (hat === 'nothing') return;
+    const group = new THREE.Group();
+    group.position.set(-0.2, high - 0.03, face === 'hedgehog' ? 0.12 : 0);
+    group.rotation.z = 0.2;
+    this.head.add(group);
+    if (hat === 'crown') {
+      this.add(group, this.shape(crownShape()), this.paint(0x19b5bf, { roughness: 0.75, side: THREE.DoubleSide }), [0, -0.04, 0]);
+      return;
     }
-    if (face === 'ears') for (const side of [-1, 1]) this.add(trunk, ball, skin, [side * 0.62, 3.92, 0], [0.27, 0.29, 0.17], [0, 0, -side * 0.5]);
-    if (face === 'glasses') {
-      const frame = this.paint(0x14213d, { roughness: 0.25 });
-      const ring = this.shape(new THREE.TorusGeometry(0.2, 0.032, 12, 32));
-      for (const side of [-1, 1]) {
-        const [x, y, z] = front(side * 0.24, 0, 0.13);
-        this.add(head, ring, frame, [x, y, z], [1, 1, 1], [0, side * 0.2, 0]);
-        const from = new THREE.Vector3(...(front(side * 0.43, 0.02, 0.15) as [number, number, number]));
-        const to = new THREE.Vector3(side * 1.08, 0.04, 0.22);
-        between(this.add(head, tube, frame, [0, 0, 0]), from, to, 0.024);
-      }
-      const [, , z] = front(0, 0, 0.14);
-      this.add(head, tube, frame, [0, 0.02, z], [0.024, 0.1, 0.024], [0, 0, Math.PI / 2]);
+    this.add(group, this.shape(new THREE.ConeGeometry(0.38, 0.9, 36)), this.paint(0xef79b4, { roughness: 0.8 }), [0, 0.38, 0]);
+    const pom = this.shape(new THREE.IcosahedronGeometry(0.19, 5));
+    const at = pom.getAttribute('position');
+    for (let i = 0; i < at.count; i++) {
+      const far = 1 + 0.12 * Math.sin(at.getX(i) * 70) * Math.sin(at.getY(i) * 70 + at.getZ(i) * 60);
+      at.setXYZ(i, at.getX(i) * far, at.getY(i) * far, at.getZ(i) * far);
     }
-    if (face === 'cap') {
-      const cap = this.paint(colour, { roughness: 0.7 });
-      this.add(trunk, this.shape(new THREE.SphereGeometry(1, 36, 20, 0, Math.PI * 2, 0, Math.PI / 2)), cap, [0, CAP, 0], [0.8, 0.78, 0.72]);
-      this.add(trunk, ball, cap, [0, CAP + 0.03, 0.72], [0.5, 0.05, 0.42], [0.1, 0, 0]);
-      this.add(trunk, ball, cap, [0, CAP + 0.79, 0], [0.09, 0.06, 0.09]);
-    }
+    pom.computeVertexNormals();
+    this.add(group, pom, this.paint(0xf07a26, { roughness: 1 }), [0, 0.88, 0]);
   }
 
   private makeFace(white: THREE.Material, brow: number) {
@@ -296,18 +331,18 @@ export class Contestant {
     const metal = this.paint(0x16426b, { roughness: 0.35, metalness: 0.35 });
     const edge = this.paint(colour, { emissive: colour, emissiveIntensity: 0.35 });
     const { desk } = this;
-    desk.position.z = TOP.z;
-    this.add(desk, tube, metal, [0, 0.95, 0], [0.13, 1.9, 0.13]);
-    this.add(desk, tube, edge, [0, 0.05, 0], [0.5, 0.1, 0.4]);
+    desk.position.z = DESK.z;
+    this.add(desk, tube, metal, [0, 0.92, 0], [0.16, 1.84, 0.16]);
+    this.add(desk, tube, edge, [0, 0.05, 0], [0.6, 0.1, 0.42]);
     const top = new THREE.Group();
-    top.position.set(0, TOP.y - 0.12, 0);
-    top.rotation.x = 0.5;
+    top.position.set(0, DESK.y - 0.12, 0);
+    top.rotation.x = DESK.tilt;
     desk.add(top);
-    this.add(top, this.shape(new RoundedBoxGeometry(1.5, 0.16, 0.95, 4, 0.07)), edge, [0, -0.05, 0]);
-    this.add(top, this.shape(new RoundedBoxGeometry(1.42, 0.2, 0.87, 4, 0.07)), metal, [0, 0, 0]);
-    this.red = this.add(top, ball, this.paint(0xe0202c, { emissive: 0xe0202c, emissiveIntensity: 0.3, roughness: 0.25 }), [0, 0.1, -0.14], [0.27, 0.2, 0.27]);
-    const key = this.shape(new RoundedBoxGeometry(0.25, 0.14, 0.22, 3, 0.05));
-    this.buttons = COLOURS.map((c, i) => this.add(top, key, this.paint(c, { emissive: c, emissiveIntensity: 0.05 }), [(i - 1.5) * 0.33, 0.12, 0.27]));
+    this.add(top, this.shape(new RoundedBoxGeometry(DESK.wide + 0.08, 0.16, DESK.deep + 0.08, 4, 0.07)), edge, [0, -0.05, 0]);
+    this.add(top, this.shape(new RoundedBoxGeometry(DESK.wide, 0.2, DESK.deep, 4, 0.07)), metal, [0, 0, 0]);
+    this.red = this.add(top, ball, this.paint(0xe0202c, { emissive: 0xe0202c, emissiveIntensity: 0.3, roughness: 0.25 }), [0, RED_UP, 0], [0.33, 0.22, 0.33]);
+    const key = this.shape(new RoundedBoxGeometry(0.3, 0.16, 0.4, 3, 0.05));
+    this.buttons = COLOURS.map((c, i) => this.add(top, key, this.paint(c, { emissive: c, emissiveIntensity: 0.05 }), [buttonX(i + 1), KEY_UP, 0.04]));
 
     const canvas = document.createElement('canvas');
     canvas.width = 384;
@@ -326,22 +361,26 @@ export class Contestant {
     map.colorSpace = THREE.SRGBColorSpace;
     const plate = new THREE.MeshBasicMaterial({ map, toneMapped: false });
     this.own.push(map, plate);
-    this.add(desk, this.shape(new RoundedBoxGeometry(1.36, 0.38, 0.08, 3, 0.03)), metal, [0, 1.4, 0.36]);
-    this.add(desk, this.shape(new THREE.PlaneGeometry(1.28, 0.32)), plate, [0, 1.4, 0.41]);
+    this.add(desk, this.shape(new RoundedBoxGeometry(1.36, 0.38, 0.08, 3, 0.03)), metal, [0, 1.32, 0.4]);
+    this.add(desk, this.shape(new THREE.PlaneGeometry(1.28, 0.32)), plate, [0, 1.32, 0.45]);
   }
 
   /** What the player does now. */
   see(live: Live, tMs: number) {
     this.live = live;
+    this.arm = armFor(live.hands, this.arm) ?? this.arm;
+    // The hand is seen going to the button, even if its way down fell between two messages.
     for (const hit of live.hits) {
       this.pressed[hit] = tMs;
-      const x = hit ? colourPads(4)[hit - 1].x : BUZZER.x;
-      const away = live.hands.map((h) => (h.visible ? Math.abs(h.x - x) : Infinity));
-      const which = away[1] < away[0] ? 1 : 0;
-      // The hand is seen going to the button, even if its way down fell between two messages.
-      const to = hit ? new THREE.Vector3((hit - 2.5) * 0.33, TOP.y + 0.28, TOP.z + 0.35) : new THREE.Vector3(0, TOP.y + 0.5, TOP.z + 0.05);
-      this.reach[which] = { to, at: tMs };
+      this.reach[this.stubs.length ? Number(buttonX(hit) < 0) : pressArm(live.hands, hit, this.arm)] = { hit, at: tMs };
     }
+  }
+
+  /** The top of a button, in the units of the body, `above` it. */
+  private topOf(hit: number, above: number) {
+    const button = hit ? this.buttons[hit - 1] : this.red;
+    const up = hit ? 0.08 : 0.22;
+    return new THREE.Vector3(button.position.x, button.position.y + up + above, button.position.z).applyAxisAngle(new THREE.Vector3(1, 0, 0), DESK.tilt).add(new THREE.Vector3(0, DESK.y - 0.12, DESK.z)).sub(this.body.position);
   }
 
   /** Moves everything to where it is now. `desk`: whether they stand behind their desk. */
@@ -351,18 +390,20 @@ export class Contestant {
     felt.happy += ((mood === 'happy' ? 1 : 0) - felt.happy) * 0.12;
     felt.sad += ((mood === 'sad' ? 1 : 0) - felt.sad) * 0.12;
     this.desk.visible = desk;
-    const since = (then: number) => Math.max(0, 1 - (tMs - then) / PRESS_MS);
+    const down = (hit: number) => pushed(pressing(tMs - this.pressed[hit]));
 
     // Breathing, jumping for joy, hanging the head.
     this.body.position.y = felt.happy * Math.abs(Math.sin(t * 7)) * 0.34 + (this.stubs.length ? 0.12 * Math.sin(t * 2) : 0);
     this.body.scale.y = 1 + 0.008 * Math.sin(t * 2.2);
     this.body.rotation.z = 0.02 * Math.sin(t * 1.1);
-    const turning = this.stubs.length ? this.head : this.trunk; // a creature has no neck
-    if (turning === this.trunk) this.trunk.rotation.set(felt.sad * 0.07, this.gaze * 0.45, 0.02 * Math.sin(t * 0.9) + felt.sad * 0.04 * Math.sin(t * 5) + (mood === 'thinking' ? 0.05 : 0));
-    else this.head.rotation.set(felt.sad * 0.3 + (mood === 'thinking' ? -0.1 : 0), this.gaze * 0.45, 0.05 * Math.sin(t * 0.9) + felt.sad * 0.12 * Math.sin(t * 5) + (mood === 'thinking' ? 0.13 : 0));
+    if (this.hands.length) this.trunk.rotation.set(felt.sad * 0.03, this.gaze * 0.12, 0.012 * Math.sin(t * 0.9));
+    this.head.rotation.set(felt.sad * 0.3 + (mood === 'thinking' ? -0.1 : 0), this.gaze * 0.45, 0.05 * Math.sin(t * 0.9) + felt.sad * 0.12 * Math.sin(t * 5) + (mood === 'thinking' ? 0.13 : 0));
     const blink = t % 3.7 < 0.12 ? 0.1 : 1;
     for (const eye of this.eyes) eye.scale.y = blink * (1 - felt.happy * 0.25);
-    for (const pupil of this.pupils) pupil.position.set(this.gaze * 0.05, mood === 'thinking' ? 0.05 : -0.03 * felt.sad, 0);
+    // Whoever presses looks at the button.
+    const busy = Math.max(...this.reach.map((r) => pressing(tMs - r.at)));
+    for (const pupil of this.pupils) pupil.position.set(this.gaze * 0.05, (mood === 'thinking' ? 0.05 : -0.03 * felt.sad) * (1 - busy) - 0.06 * busy, 0);
+    this.head.rotation.x += busy * 0.14;
     this.brows.forEach((brow, i) => {
       brow.position.y = 0.38 + felt.happy * 0.08 + (mood === 'thinking' && i ? 0.07 : 0);
       brow.rotation.z = (i ? -1 : 1) * felt.sad * 0.4;
@@ -371,39 +412,53 @@ export class Contestant {
     for (const [name, mouth] of Object.entries(this.mouths)) mouth.visible = name === showing;
     if (this.stubs.length) this.mouth.scale.set(1 + felt.happy * 0.3, 0.4 + felt.happy * 0.75 - felt.sad * 0.95, 1);
 
-    this.red.position.y = 0.1 - 0.1 * Math.sin(since(this.pressed[0]) * Math.PI * 0.5);
-    this.red.material.emissiveIntensity = 0.3 + since(this.pressed[0]) * 1.5;
+    this.red.position.y = RED_UP - 0.1 * down(0);
+    this.red.material.emissiveIntensity = 0.3 + down(0) * 1.5;
     this.buttons.forEach((button, i) => {
-      const press = since(this.pressed[i + 1]);
-      button.position.y = 0.12 - 0.07 * press;
+      const press = down(i + 1);
+      button.position.y = KEY_UP - 0.08 * press;
       button.material.emissiveIntensity = (live.pads > i ? 0.25 : 0.04) + (live.chosen === i + 1 ? 0.9 : 0) + press;
     });
 
     this.stubs.forEach((stub, i) => {
       const side = i ? -1 : 1;
-      const hit = i ? 0 : since(this.pressed[0]);
-      stub.position.set(side * 0.8 * (1 - hit), 2.35 + 0.1 * Math.sin(t * 2 + i) + felt.happy * 1.1 + hit * 0.1, 0.75 + hit * 0.4);
+      stub.position.set(side * 0.8, 2.45 + 0.1 * Math.sin(t * 2 + i) + felt.happy * 1.1, 0.85).lerp(this.topOf(this.reach[i].hit, 0.15), pressing(tMs - this.reach[i].at));
     });
-    this.hands.forEach((hand, i) => this.reachOut(hand, i, since(this.reach[i].at), t));
+    this.hands.forEach((hand, i) => this.reachOut(hand, i, pressing(tMs - this.reach[i].at), t, desk));
   }
 
-  private reachOut(hand: RealHand, i: number, hit: number, t: number) {
-    const seen = this.live.hands[i];
+  private reachOut(hand: RealHand, i: number, hit: number, t: number, desk: boolean) {
+    const { hands } = this.live;
+    // A mouse is one hand: the arm on its side of the desk follows it, and the other rests.
+    const mouse = armFor(hands, this.arm) !== null;
+    const seen = mouse ? (i === this.arm ? hands.find((h) => h.visible)! : NO_HAND) : hands[i];
     const side = i ? -1 : 1;
     const { visible } = seen;
+    const { hit: button } = this.reach[i];
+    const above = hover(seen.x, seen.y);
+    const holding = this.holds && i === 1;
+    // Away from their desk, one arm waves.
+    const waving = !desk && !this.crowded && i === 0;
+    const rest = holding ? new THREE.Vector3(this.crowded && !desk ? -0.85 : -1.3, desk ? 2.75 : 1.9, 1.15)
+      : desk ? new THREE.Vector3(side * 1.05, DESK.y + 0.28, DESK.z - 0.4)
+      : waving ? new THREE.Vector3(1.62 + 0.1 * Math.sin(t * 5), 3.45, 0.5)
+      : new THREE.Vector3(side * (this.crowded ? 0.8 : 1.15), 1.7, 1.05);
     // Without hands to follow, they hold their desk, or throw their arms up.
-    // In the middle they stay below the face, so everyone can see it.
-    const up = 1 - Math.min(seen.y, 0.85) / 0.85;
-    const to = visible ? new THREE.Vector3((seen.x - 0.5) * 3.3, 2.3 + up * (0.6 + 2.8 * Math.abs(seen.x - 0.5)), 1.55)
-      : new THREE.Vector3(side * 0.62, 2.12, 1.36).lerp(new THREE.Vector3(side * 1.35, 4 + 0.12 * Math.sin(t * 9), 0.5), this.felt.happy);
-    to.lerp(this.reach[i].to, Math.min(1, hit * 1.8));
-    this.at[i].lerp(to, EASE + hit * 0.4);
-    hand.draw(visible ? seen : { ...REST, fingers: this.felt.happy > 0.5 ? [0, 0, 0, 0, 0] : REST.fingers }, this.at[i], hit * 0.6, HAND_SIZE);
+    const to = visible ? new THREE.Vector3(above.x, above.y, above.z)
+      : rest.lerp(new THREE.Vector3(side * 1.45, 3.9 + 0.12 * Math.sin(t * 9), 0.6), this.felt.happy);
+    this.at[i].lerp(to, EASE);
+    const goal = this.topOf(button, button ? 0.02 : 0.1);
+    const fingers = hit > 0.05 ? (button ? FINGER_OUT : OPEN) : holding ? FIST : waving || this.felt.happy > 0.5 ? [0, 0, 0, 0, 0] : REST.fingers;
+    const mirrored = (v: THREE.Vector3) => v.clone().setZ(-v.z);
+    hand.press(hit, button > 0);
+    hand.draw(visible && hit <= 0.05 ? seen : { ...REST, fingers }, mirrored(this.at[i].clone().lerp(goal, hit)), 0, HAND_SIZE);
+    if (button && hit > 0) hand.touchWith(mirrored(goal), hit);
+    const hem = mirrored(hand.hem);
 
     // From the shoulder on the hand's own side, bent at an elbow that hangs down and out.
     const right = hand.isLeft ? -1 : 1;
     const from = new THREE.Vector3(SHOULDER.x * right, SHOULDER.y, SHOULDER.z);
-    const way = hand.hem.clone().sub(from);
+    const way = hem.clone().sub(from);
     const length = way.length();
     const out = new THREE.Vector3(right * 0.7, -0.8, -0.15);
     out.addScaledVector(way, -out.dot(way) / Math.max(1e-6, length * length)).normalize();
@@ -411,7 +466,7 @@ export class Contestant {
     const { near, far, elbow: joint } = this.arms[i];
     between(near, from, elbow, 1);
     // On into the wrist, so that no gap shows.
-    between(far, elbow, hand.hem.clone().addScaledVector(hand.hem.clone().sub(elbow).normalize(), this.sleeved ? 0 : 0.2), 1);
+    between(far, elbow, hem.clone().addScaledVector(hem.clone().sub(elbow).normalize(), this.sleeved ? 0 : 0.2), 1);
     joint.position.copy(elbow);
   }
 

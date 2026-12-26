@@ -5,6 +5,8 @@ import { jointTurns, poseFromCurls, type HandPose } from '../hands/pose';
 import type { HandState } from '../hands/types';
 import { FINGER, FINGER_CHAINS, REST_SPREADS, REST_THUMB, THUMB, THUMB_CHAIN, sculptHand } from './handShape';
 import { furPaint, furShape, type Fur } from './fur';
+import { CLAY, WOMBAT } from './animals';
+import { DESK } from './deskPlan';
 import { meet } from './touch';
 
 const SCALE = 1.26; // stage units from wrist to middle knuckle
@@ -12,6 +14,9 @@ const FOLLOW = 0.55; // share of the way to the newest camera picture, each time
 const WRIST_BEND = 1.15; // radians the forearm may differ from the hand
 /** Where the arm of a hand on the table comes from, out of the picture. */
 const SHOULDER = new THREE.Vector3(5, -7.4, 3);
+/** Palm down on a desk, and one finger down on a small button. */
+const FLAT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -(Math.PI / 2 + DESK.tilt - 0.1));
+const POINT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -(Math.PI / 2 + DESK.tilt + 0.35));
 const HEM = 0.78; // where the sleeve starts, below the wrist
 const Y = new THREE.Vector3(0, 1, 0);
 const Z = new THREE.Vector3(0, 0, 1);
@@ -61,6 +66,9 @@ export class RealHand {
   private thumb: THREE.Vector3[];
   private touch = [0, 0, 0, 0];
   private bare = false;
+  private hairy = false;
+  /** How far this hand is into a press on a desk, and with what. */
+  private pressing = { amount: 0, turn: FLAT };
   private left: boolean;
   /** Where the arm ends, below the wrist. */
   readonly hem = new THREE.Vector3();
@@ -242,25 +250,28 @@ export class RealHand {
     for (const m of [this.skin, this.fur, this.bareArm, ...this.armFur, this.rolled, this.outline, this.cloth, this.longCloth, this.plain, this.hemPaint, ...this.others]) m.dispose();
   }
 
-  wear({ hand, skin, glove, clothes, object }: Character) {
+  wear({ face, hand, glove, clothes, object }: Character) {
     const gloved = hand === 'glove';
-    const colour = new THREE.Color(gloved ? CHOICES.glove[glove].color : CHOICES.skin[skin].color);
+    const colour = new THREE.Color(gloved ? CHOICES.glove[glove].color : CLAY);
+    // Only the wombat has hair on its arms.
+    this.hairy = face === 'wombat';
+    const arm = this.hairy ? WOMBAT : CLAY;
     this.skin.color.copy(colour);
-    this.fur.color.set(CHOICES.skin[skin].color);
-    this.fur.below.value = gloved ? -0.42 : 9e3;
+    this.fur.color.set(arm);
+    this.fur.below.value = -0.42;
     this.bare = clothes === 'fur';
-    for (const m of [this.bareArm, ...this.armFur]) m.color.set(CHOICES.skin[skin].color);
+    for (const m of [this.bareArm, ...this.armFur]) m.color.set(arm);
     for (const { part, cloth, bare } of this.sleeves) [part.geometry, part.material] = this.bare ? [bare, this.bareArm] : cloth;
     this.cuff.visible = !this.bare;
 
-    this.arm.value.set(CHOICES.skin[skin].color);
+    this.arm.value.set(arm);
     this.rolled.color.copy(colour);
     this.skin.vertexColors = false;
     this.skin.needsUpdate = true;
-    this.skin.roughness = gloved ? 0.62 : 1;
+    this.skin.roughness = gloved ? 0.62 : 0.78;
     this.skin.clearcoat = gloved ? 0.18 : 0;
-    // A glove shades towards violet at its edges. Under the fur the skin has no shine.
-    this.rim.value.set(gloved ? 0x8a5cff : 0).multiplyScalar(0.5);
+    // A glove shades towards violet at its edges. Dark clay needs a light edge to be seen on the dark stage.
+    this.rim.value.set(gloved ? 0x8a5cff : 0xa9c6d8).multiplyScalar(gloved ? 0.5 : this.shoulder ? 0.08 : 0.3);
     for (const part of this.gloveParts) part.visible = gloved;
     for (const [name, { parts, band }] of this.objects) {
       for (const part of parts) part.visible = name === object;
@@ -283,13 +294,34 @@ export class RealHand {
     this.group.visible = this.opacity > 0.01;
     if (!this.group.visible) return;
     for (const m of [this.skin, this.bareArm, this.rolled, this.outline, this.cloth, this.longCloth, this.plain, this.hemPaint, ...this.others]) m.opacity = this.opacity;
-    this.coat.visible = this.opacity > 0.9; // hairs cannot fade
+    this.coat.visible = this.hairy && this.opacity > 0.9; // hairs cannot fade
     for (const coat of this.armCoats) coat.visible = this.bare && this.coat.visible;
     this.size += (size - this.size) * 0.15;
 
     if (state.visible) this.follow(state.pose ?? poseFromCurls(state.fingers), state.pose !== null);
     this.bend();
     this.place(at, state.pose ? punch * 0.35 : punch);
+  }
+
+  /** Turns the hand down onto a desk, for the next drawing. With one finger for a small button. */
+  press(amount: number, finger: boolean) {
+    this.pressing = { amount, turn: finger ? POINT : FLAT };
+  }
+
+  /** Puts something in the hand. */
+  hold(thing: THREE.Object3D) {
+    thing.position.set(0, 0.55, -0.34);
+    this.bones[1].add(thing);
+  }
+
+  /** Moves the drawn hand this much of the way until the tip of its first finger is at `to`. */
+  touchWith(to: THREE.Vector3, amount: number) {
+    this.hand.updateMatrix();
+    this.hand.updateMatrixWorld(true);
+    const [, , last, end] = FINGER_CHAINS[0].joints;
+    const tip = this.bones[FINGER(0) + 2].localToWorld(end.clone().sub(last));
+    const by = to.clone().sub(this.group.worldToLocal(tip)).multiplyScalar(amount);
+    for (const part of [this.hand.position, this.cuff.position, this.hem]) part.add(by);
   }
 
   /** Moves every joint most of the way to where the camera last saw it. */
@@ -327,7 +359,8 @@ export class RealHand {
     const side = this.left ? -1 : 1;
     const scale = SCALE * this.size;
     const mirror = (v: THREE.Vector3) => v.set(v.x * side, v.y, v.z);
-    const palm = this.palm.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -punch * 1.1));
+    const { amount, turn } = this.pressing;
+    const palm = this.palm.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -punch * 1.1)).slerp(turn, amount);
     const wrist = mirror(new THREE.Vector3(0, -0.55, 0).applyQuaternion(palm)).multiplyScalar(scale).add(at);
 
     // The camera sees no elbow. The forearm points at the shoulder, as far as a wrist can bend.

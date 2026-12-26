@@ -17,7 +17,7 @@ const SHAPES: Record<SignName, number[]> = {
 
 /** Mouse and keyboard in place of a hand: a click hits what is on the table, holding it grabs, Space slams, 1 to 4 and Enter for signs. */
 export class MouseInput {
-  private x = 0.5;
+  private x = 0.74; // not in front of the friend across the table
   private y = 0.4;
   private grabbing = false;
   /** Not handed over yet. More than one when the picture was stuck for a moment. */
