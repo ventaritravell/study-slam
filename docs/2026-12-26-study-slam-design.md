@@ -110,7 +110,8 @@ Full screen by default. If someone leaves the tab, their podium light dims and f
 
 ## Quizzes
 
-- Three built-in packs of 16 questions in both languages: Maths (fractions and percentages), Science (the human body and
+- The game now opens with a Geography pack (26 questions: flags, countries, capitals, the map). Maths (fractions and
+  percentages) is written but not shown. First idea: three built-in packs of 16 questions in both languages: Maths, Science (the human body and
   space), World (geography and history). Each question has: kind, text, answers, one-line explanation, one follow-up.
 - Claude drafts the questions alongside stages 2 to 4 and checks facts against a listed source. The owner reads the
   final English and Spanish text by January 11 **[proposal]**.

@@ -13,15 +13,16 @@ import { cameraProblem } from './input/cameraProblem';
 import { MouseInput } from './input/mouse';
 import { loadRecords, saveRecords } from './match/ghost';
 import { MatchScene, keyNumber } from './match/scene';
-import { MATHS } from './quiz/maths';
+import { FLAGS, GEOGRAPHY } from './quiz/geography';
 import { prepare } from './quiz/prepare';
+import { loadFlags } from './stage/flags';
 import { fontReady } from './stage/label';
 import { SLOT, World, colourPads } from './stage/layout';
 import { Stage } from './stage/stage';
 import { WarmUp, type WarmUpStep } from './warmUp';
 
 const QUESTIONS = 8;
-const PACK = 'maths';
+const PACK = 'geography';
 /** After the last question, ignore slams for a moment so nobody starts a new match by accident. */
 const REMATCH_AFTER_MS = 1500;
 const THUMB_MS = 500;
@@ -137,6 +138,7 @@ go('welcome');
 const stage = openStage();
 stage.wear(loadCharacter());
 void fontReady();
+void loadFlags(FLAGS);
 
 function openStage() {
   try {
@@ -224,7 +226,7 @@ function practise() {
 
 function startMatch() {
   clearStage();
-  scene = new MatchScene(world, prepare(MATHS, QUESTIONS), loadRecords(PACK));
+  scene = new MatchScene(world, prepare(GEOGRAPHY, QUESTIONS), loadRecords(PACK));
   scene.lang = lang;
   scene.start(clock());
   go('match');

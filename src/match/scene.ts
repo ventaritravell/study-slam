@@ -170,7 +170,7 @@ export class MatchScene {
     if (task?.kind !== 'pick' || phase === 'read') return [];
     const over = phase === 'reveal' || phase === 'checked';
     return task.options.map(({ id, label }, i) => ({
-      label: label[lang], number: i + 1,
+      label: label[lang], flag: label.flag, number: i + 1,
       tone: over && task.right.includes(id) ? 'right' : phase !== 'followup' && given.includes(id) ? 'wrong' : over ? 'dim' : this.myTurn && i + 1 === this.chosen ? 'chosen' : 'plain',
     }));
   }
@@ -188,6 +188,7 @@ export class MatchScene {
       mood: 'ask',
       time: timed ? Math.max(0, (v.endsAt - now) / (v.endsAt - v.openedAt)) : null,
       tiles: this.tiles(lang),
+      flag: v.task?.flag,
       scores: match.players.map((p) => ({
         name: say1(p.id === ME ? 'you' : 'ghost'), points: v.scores[p.id], active: v.askedTo === p.id,
       })),

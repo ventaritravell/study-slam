@@ -17,6 +17,7 @@ function show(task: Task, random: () => number): Shown {
   return {
     kind: task.kind,
     text: task.text,
+    flag: task.flag,
     options,
     right: task.kind === 'pick' ? ['o0'] : inOrder.map((o) => o.id),
   };

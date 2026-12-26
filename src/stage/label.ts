@@ -49,7 +49,7 @@ export function labelTexture(text: string, number: number | undefined, dark: boo
 export const poster = (c: CanvasRenderingContext2D, size: number) => (c.font = `400 ${size}px "Bowlby One", Impact, sans-serif`);
 
 /** Writes an answer around a point. Fractions are stacked, as in a maths book. */
-export function drawAnswer(c: CanvasRenderingContext2D, text: string, x: number, y: number, most: number) {
+export function drawAnswer(c: CanvasRenderingContext2D, text: string, x: number, y: number, most: number, largest = 150) {
   const fraction = text.match(/^(\d+)\/(\d+)$/);
   if (fraction) {
     poster(c, 112);
@@ -59,8 +59,23 @@ export function drawAnswer(c: CanvasRenderingContext2D, text: string, x: number,
     c.fillRect(x - width / 2, y - 13, width, 13);
     return;
   }
-  let size = 150;
+  const rows = rowsOf(text);
+  const size = Math.min(largest, answerSize(c, text, most));
+  poster(c, size);
+  rows.forEach((row, i) => c.fillText(row, x, y + (i - (rows.length - 1) / 2) * size * 1.08));
+}
+
+/** Two words go under each other when that makes them larger. */
+function rowsOf(text: string) {
+  const space = text.lastIndexOf(' ');
+  return space > 0 && text.length > 8 ? [text.slice(0, space), text.slice(space + 1)] : [text];
+}
+
+/** The largest letters that fit. */
+export function answerSize(c: CanvasRenderingContext2D, text: string, most: number) {
+  const rows = rowsOf(text);
+  let size = rows.length > 1 ? 110 : 150;
   do poster(c, (size -= 6));
-  while (c.measureText(text).width > most && size > 24);
-  c.fillText(text, x, y);
+  while (rows.some((row) => c.measureText(row).width > most) && size > 24);
+  return size;
 }

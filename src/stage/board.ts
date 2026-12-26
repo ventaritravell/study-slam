@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { COLOURS, NIGHT, PAPER, drawAnswer, poster } from './label';
+import { drawFlag, flagsReady } from './flags';
+import { COLOURS, NIGHT, PAPER, answerSize, drawAnswer, poster } from './label';
 
-export type Tile = { label: string; number: number; tone: 'plain' | 'chosen' | 'right' | 'wrong' | 'dim' };
+export type Tile = { label: string; flag?: string; number: number; tone: 'plain' | 'chosen' | 'right' | 'wrong' | 'dim' };
 /** What the big screen says. `time` is the share of the time left, or null when no clock is shown. */
 export type BoardView = {
   kicker: string; title: string; detail: string; mood: 'ask' | 'good' | 'bad' | 'plain'; time: number | null; tiles: Tile[];
+  /** A flag to ask about, shown beside the question. */
+  flag?: string;
 };
 
 const WIDE = 11.4;
@@ -62,35 +65,39 @@ export class Board {
     this.bar.position.x = -2.5 * (1 - left);
     this.bar.material.color.setHex(left < 0.3 ? 0xebd989 : 0x43b3af);
     const { time: _, ...words } = view;
-    const key = JSON.stringify(words);
+    const key = JSON.stringify(words) + flagsReady();
     if (key === this.drawn) return;
     this.drawn = key;
     this.paint(view);
     this.texture.needsUpdate = true;
   }
 
-  private paint({ kicker, title, detail, mood, tiles }: BoardView) {
+  private paint({ kicker, title, detail, mood, tiles, flag }: BoardView) {
     const c = this.canvas.getContext('2d')!;
     c.fillStyle = '#071d36';
     c.fillRect(0, 0, PX, PY);
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillStyle = '#9fc3dc';
-    fit(c, kicker, 40, 700, TEXT);
-    c.fillText(kicker, PX / 2, 48);
+    const shown = flag !== undefined && drawFlag(c, flag, 236, 206, 360);
+    const [middle, room] = shown ? [(PX + 416) / 2, PX - 416 - 80] : [PX / 2, PX - 80];
+    fit(c, kicker, 40, 700, TEXT, room);
+    c.fillText(kicker, middle, 48);
     c.fillStyle = mood === 'good' ? '#ebd989' : mood === 'bad' ? '#bcd3e6' : PAPER;
-    const lines = wrap(c, title, PX - 120, 2, 88);
-    lines.rows.forEach((row, i) => c.fillText(row, PX / 2, 172 + (i - (lines.rows.length - 1) / 2) * lines.size * 1.12));
+    const lines = wrap(c, title, room - 40, 2, 82);
+    lines.rows.forEach((row, i) => c.fillText(row, middle, 184 + (i - (lines.rows.length - 1) / 2) * lines.size * 1.12));
     c.fillStyle = PAPER;
-    fit(c, detail, 46, 650, TEXT);
-    c.fillText(detail, PX / 2, 324);
+    fit(c, detail, 46, 650, TEXT, room);
+    c.fillText(detail, middle, 334);
     const gap = 28;
     const w = (PX - 80 - gap * 3) / 4;
     const x0 = (PX - tiles.length * w - (tiles.length - 1) * gap) / 2;
-    tiles.forEach((tile, i) => this.tile(c, tile, x0 + i * (w + gap), 446, w, PY - 446 - 40));
+    // Answers side by side are equally large, so none looks more important.
+    const letters = Math.min(...tiles.map((tile) => answerSize(c, tile.label, w - 48)));
+    tiles.forEach((tile, i) => this.tile(c, tile, x0 + i * (w + gap), 446, w, PY - 446 - 40, letters));
   }
 
-  private tile(c: CanvasRenderingContext2D, { label, number, tone }: Tile, x: number, y: number, w: number, h: number) {
+  private tile(c: CanvasRenderingContext2D, { label, flag, number, tone }: Tile, x: number, y: number, w: number, h: number, letters: number) {
     const colour = COLOURS[(number - 1) % COLOURS.length];
     c.save();
     c.globalAlpha = tone === 'dim' ? 0.28 : tone === 'wrong' ? 0.5 : 1;
@@ -105,16 +112,16 @@ export class Board {
       c.stroke();
     }
     c.fillStyle = NIGHT;
-    drawAnswer(c, label, x + w / 2, y + h / 2 + 14, w - 70);
+    if (!flag || !drawFlag(c, flag, x + w / 2, y + h / 2 + 20, w - 96)) drawAnswer(c, label, x + w / 2, y + h / 2 + 14, w - 48, letters);
     poster(c, 40);
     c.fillText(tone === 'right' ? '✓' : tone === 'wrong' ? '✗' : String(number), x + 42, y + 44);
     c.restore();
   }
 }
 
-function fit(c: CanvasRenderingContext2D, text: string, size: number, weight: number, family: string) {
+function fit(c: CanvasRenderingContext2D, text: string, size: number, weight: number, family: string, room: number) {
   do c.font = `${weight} ${size}px ${family}`;
-  while (c.measureText(text).width > PX - 80 && (size -= 2) > 18);
+  while (c.measureText(text).width > room && (size -= 2) > 18);
 }
 
 /** Breaks a title into evenly long lines, as large as fits. */
