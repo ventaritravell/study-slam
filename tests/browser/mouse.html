@@ -1,0 +1,34 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Mouse check</title>
+<style>
+  body { margin: 0; height: 100vh; display: grid; grid-template-rows: 1fr auto; background: #071d36; color: #fff; font: 700 18px/1.4 system-ui; }
+  iframe { width: 100%; height: 100%; border: 0; }
+  #strip { padding: 10px 16px; display: flex; gap: 28px; border-top: 4px solid #ebd989; }
+  b { color: #ebd989; font-size: 24px; }
+</style>
+<!-- The game, with a strip that shows what the mouse really sends. Everything is kept in window.log. -->
+<iframe src="/?check" id="game"></iframe>
+<div id="strip"><span>Presses: <b id="downs">0</b></span><span>Moves: <b id="moves">0</b></span><span>Last: <b id="last">nothing yet</b></span></div>
+<script type="module">
+  const show = (id, text) => (document.getElementById(id).textContent = text);
+  window.log = [];
+  let downs = 0;
+  let moves = 0;
+  const game = document.getElementById('game');
+  const listen = () => {
+    const w = game.contentWindow;
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'pointercancel', 'click', 'auxclick', 'contextmenu', 'dragstart', 'wheel', 'blur']) {
+      w.addEventListener(type, (e) => {
+        const on = e.target?.tagName ?? 'window';
+        log.push({ type, t: Math.round(performance.now()), button: e.button, buttons: e.buttons, kind: e.pointerType, id: e.pointerId, x: e.clientX, y: e.clientY, on, what: e.target?.id || '', says: w.document.querySelector('.prompt')?.textContent.replace(/\s+/g, ' ').trim().slice(0, 90) });
+        if (type === 'pointerdown') show('downs', ++downs);
+        show('last', `${type}, button ${e.button ?? '-'}, on ${on}`);
+      }, true);
+    }
+    w.addEventListener('pointermove', () => show('moves', ++moves), true);
+    w.addEventListener('error', (e) => log.push({ type: 'ERROR', says: e.message }));
+  };
+  if (game.contentDocument?.readyState === 'complete' && game.contentWindow.location.href !== 'about:blank') listen();
+  else game.addEventListener('load', listen);
+</script>

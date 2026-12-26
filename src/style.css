@@ -30,6 +30,9 @@ button:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
 .welcome h1 span + span { color: var(--teal); margin-left: .55em; }
 .welcome p { margin: 0; max-width: 34ch; }
 .welcome .tagline { font-size: 1.45rem; font-weight: 700; }
+.welcome .light { max-width: 46ch; padding-left: .8em; border-left: 5px solid var(--sand); color: var(--sand); font-weight: 700; }
+.choosing .light { flex-basis: 100%; max-width: none; }
+@media (min-width: 721px) { .welcome .actions { max-width: calc(86vw - 230px); } } /* clear of the buttons on the right */
 .actions { display: flex; flex-wrap: wrap; gap: .8rem; }
 .problem { color: var(--night); background: var(--sand); border-radius: 12px; padding: .8em 1em; }
 

@@ -39,6 +39,7 @@ $('#ui').innerHTML = `
     <h1><span>Study</span><span>Slam</span></h1>
     <p class="tagline" data-t="tagline"></p>
     <p data-t="cameraWhy"></p>
+    <p class="light" data-t="goodLight"></p>
     <p class="problem" role="alert" hidden></p>
     <div class="actions">
       <button class="button" id="camera" data-t="useCamera"></button>
@@ -54,6 +55,7 @@ $('#ui').innerHTML = `
       <ol><li data-t="phoneStep1"></li><li data-t="phoneStep2"></li><li data-t="phoneStep3"></li></ol>
     </div>
     <p class="waiting" aria-live="polite"></p>
+    <p class="light" data-t="goodLight"></p>
     <p class="safe" data-t="phoneSafe"></p>
     <div class="actions"><button class="button quiet" id="phoneBack" data-t="back"></button></div>
   </section>
@@ -81,6 +83,7 @@ $('#ui').innerHTML = `
     <ul class="people"></ul>
     <p class="waiting" aria-live="polite"></p>
     <div class="actions choosing">
+      <p class="light" data-t="goodLight"></p>
       <button class="button" id="roomCamera" data-t="useCamera"></button>
       <button class="button" id="roomPhone" data-t="usePhone"></button>
       <button class="button quiet" id="roomMouse" data-t="useMouse"></button>

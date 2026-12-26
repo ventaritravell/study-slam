@@ -2,6 +2,7 @@ export type Lang = 'en' | 'es';
 
 const en = {
   tagline: 'Hit the button before your friends do.',
+  goodLight: 'Be sure to have good lighting, so the camera can follow your hands better.',
   cameraWhy: 'The game follows your hand through your webcam. The video stays on this computer and is never saved.',
   useCamera: 'Turn on camera',
   useMouse: 'Play with mouse',
@@ -82,7 +83,7 @@ const en = {
   sign_three: '3 fingers',
   sign_four: '4 fingers',
   sign_thumbsUp: 'Thumbs up',
-  showHand: 'Show your hand to the camera',
+  showHand: 'Show your hand to the camera. Good light helps',
   startTest: 'Start the hand test',
   testSlams: 'Slam when the button lights up',
   testSlamNow: 'Slam!',
@@ -179,6 +180,7 @@ export type Key = keyof typeof en;
 
 const es: Record<Key, string> = {
   tagline: 'Dale al botón antes que tus amigos.',
+  goodLight: 'Ponte en un sitio con buena luz: así la cámara sigue mejor tus manos.',
   cameraWhy: 'El juego sigue tu mano con la webcam. El vídeo se queda en este ordenador y nunca se guarda.',
   useCamera: 'Activar la cámara',
   useMouse: 'Jugar con el ratón',
@@ -259,7 +261,7 @@ const es: Record<Key, string> = {
   sign_three: '3 dedos',
   sign_four: '4 dedos',
   sign_thumbsUp: 'Pulgar arriba',
-  showHand: 'Enseña la mano a la cámara',
+  showHand: 'Enseña la mano a la cámara. Con buena luz, mejor',
   startTest: 'Empezar la prueba de manos',
   testSlams: 'Dale al botón cuando se encienda',
   testSlamNow: '¡Dale!',
