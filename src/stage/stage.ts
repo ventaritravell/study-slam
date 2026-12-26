@@ -2,18 +2,16 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { HandState } from '../hands/types';
 import type { Character } from '../character';
+import type { Live } from '../net/live';
 import { Board, type BoardView } from './board';
 import { labelTexture } from './label';
+import { FriendTable } from './friendTable';
+import { Buzzer, H, TEAL, W, floor, frameShape, glow, place } from './furniture';
 import { BUZZER, type Look, type StageEvent, type World } from './layout';
 import { Pads } from './pads';
 import { RealHand } from './realHand';
 
-/** Size of the playing area in 3D units. */
-const W = 16;
-const H = 9;
-const TEAL = 0x43b3af;
 const SAND = 0xebd989;
-const RED = 0xe0202c;
 const TONES = {
   plain: new THREE.Color(TEAL),
   dim: new THREE.Color(0x2a7f8c),
@@ -29,10 +27,7 @@ export class Stage {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
   private hands = [new RealHand(1), new RealHand(-1)];
-  private buzzer = new THREE.Group();
-  private cap: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-  private buzzerGlow: THREE.Sprite;
-  private halo: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private buzzer = new Buzzer();
   private slots = new Map<string, { mesh: Solid; glow: THREE.Sprite }>();
   private blocks = new Map<string, { mesh: Solid; label: Label | null }>();
   private cube = new RoundedBoxGeometry(1.6, 1.6, 1.6, 5, 0.24);
@@ -40,8 +35,6 @@ export class Stage {
   private labelShape = new THREE.PlaneGeometry(2.8, 1.4);
   private ring = new THREE.TorusGeometry(1.25, 0.14, 16, 64);
   private frame = frameShape();
-  private sunk = 0;
-  private buzzerHeight: number;
   private backdrop: THREE.ShaderMaterial;
   private slammedAt = [-Infinity, -Infinity];
   private pressedAt = -Infinity;
@@ -49,6 +42,7 @@ export class Stage {
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private screen = new Board();
   private pads = new Pads();
+  private friends = new Map<string, FriendTable>();
   /** What the big screen shows, or null when it is off. */
   board: BoardView | null = null;
   /** The buzzer lights up when it wants to be hit. */
@@ -71,47 +65,7 @@ export class Stage {
     wall.renderOrder = -3;
     this.scene.add(wall);
 
-    const floor = new THREE.Mesh(
-      new THREE.CylinderGeometry(9.5, 9.8, 0.7, 72),
-      new THREE.MeshStandardMaterial({ color: 0x0d2c4d, roughness: 0.35, metalness: 0.25 }),
-    );
-    floor.position.set(0, -5.05, -1.5);
-    floor.receiveShadow = true;
-    // Arms reach up from below the picture, so the floor must not hide them. It still hides the buzzer when that sinks.
-    floor.material.depthWrite = false;
-    floor.renderOrder = -1;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(9.6, 0.07, 10, 120), new THREE.MeshBasicMaterial({ color: TEAL }));
-    rim.rotation.x = Math.PI / 2;
-    rim.position.set(0, -4.7, -1.5);
-    this.scene.add(floor, rim);
-
-    const at = place(BUZZER.x, BUZZER.y);
-    const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.75, 2.05, 1.1, 56),
-      new THREE.MeshStandardMaterial({ color: 0x16426b, roughness: 0.4, metalness: 0.3 }),
-    );
-    base.position.y = -0.85;
-    base.receiveShadow = true;
-    this.cap = new THREE.Mesh(
-      new THREE.SphereGeometry(1.45, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: RED, emissive: RED, roughness: 0.22 }),
-    );
-    this.cap.scale.y = 0.72;
-    this.cap.castShadow = true;
-    this.halo = new THREE.Mesh(
-      new THREE.TorusGeometry(1.62, 0.09, 12, 72),
-      new THREE.MeshBasicMaterial({ color: 0xebd989, transparent: true }),
-    );
-    this.halo.rotation.x = Math.PI / 2;
-    this.halo.position.y = -0.27;
-    this.buzzerGlow = glow(0xff4a4a, 8);
-    this.buzzerGlow.position.z = -1.6;
-    this.buzzer.add(base, this.cap, this.halo, this.buzzerGlow);
-    this.buzzerHeight = at.y - 0.35;
-    this.buzzer.position.set(at.x, this.buzzerHeight, -0.6);
-    this.buzzer.rotation.x = 0.3;
-    this.buzzer.traverse((part) => (part.renderOrder = -2));
-    this.scene.add(this.buzzer);
+    this.scene.add(...floor(), this.buzzer.group);
 
     const key = new THREE.SpotLight(0xfff1cf, 420, 40, 0.62, 0.6);
     key.position.set(-5, 9, 11);
@@ -134,6 +88,37 @@ export class Stage {
     for (const hand of this.hands) hand.wear(character);
   }
 
+  /** Lays a table for each friend, and clears those of friends who are gone. */
+  seat(friends: { id: string; look: Character }[]) {
+    for (const [id, table] of this.friends) {
+      if (friends.some((f) => f.id === id)) continue;
+      table.dispose();
+      this.friends.delete(id);
+    }
+    for (const { id, look } of friends) {
+      if (!this.friends.has(id)) this.friends.set(id, new FriendTable());
+      this.friends.get(id)!.wear(look);
+    }
+  }
+
+  /** What a friend's table looks like now. */
+  friendDid(id: string, live: Live, tMs: number) {
+    this.friends.get(id)?.see(live, tMs);
+  }
+
+  /** Draws a friend's table in this part of the page, over the stage. Call it after `render`. */
+  renderFriend(id: string, part: Element, labels: string[], tMs: number) {
+    const [box, all] = [part.getBoundingClientRect(), this.canvas.getBoundingClientRect()];
+    if (box.width < 2 || box.height < 2) return;
+    const at = [box.left - all.left, all.bottom - box.bottom, box.width, box.height] as const;
+    this.renderer.setScissorTest(true);
+    this.renderer.setScissor(...at);
+    this.renderer.setViewport(...at);
+    this.friends.get(id)?.render(this.renderer, box.width / box.height, labels, tMs);
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, all.width, all.height);
+  }
+
   /** Shows what a hand, 0 or 1, just did. */
   react(events: StageEvent[], slammed: boolean, tMs: number, which = 0) {
     if (slammed) this.slammedAt[which] = tMs;
@@ -149,17 +134,15 @@ export class Stage {
     const press = since(this.pressedAt, 420);
     const drop = since(this.droppedAt, 600);
 
-    this.sunk += ((this.buzzerUp ? 0 : 1) - this.sunk) * 0.14;
-    this.buzzer.position.y = this.buzzerHeight - this.sunk * 4.5;
-    this.buzzer.visible = this.sunk < 0.97;
+    const buzzer = this.buzzer.group.position;
     const dressing = this.show === 'dressing';
     hands.forEach((hand, i) => {
       const at = dressing ? place(0.05 + hand.x * 0.5, 0.2 + hand.y * 0.45) : place(hand.x, hand.y);
       const slam = since(this.slammedAt[i], 260);
-      const onButton = Math.abs(at.x - this.buzzer.position.x);
-      if (this.buzzerUp && onButton < 2.6) at.y = Math.max(at.y, this.buzzer.position.y + 1.4 - onButton * 0.3); // rests on it, never inside it
+      const onButton = Math.abs(at.x - buzzer.x);
+      if (this.buzzerUp && onButton < 2.6) at.y = Math.max(at.y, buzzer.y + 1.4 - onButton * 0.3); // rests on it, never inside it
       if (world.pads.length && onButton >= 2) at.y = Math.max(at.y, place(0, world.pads[0].y).y + 0.75);
-      if (press > 0.35 && slam > 0) at.lerp(new THREE.Vector3(this.buzzer.position.x, this.buzzer.position.y + 1.15, 0.4), Math.min(1, press * 1.6));
+      if (press > 0.35 && slam > 0) at.lerp(new THREE.Vector3(buzzer.x, buzzer.y + 1.15, 0.4), Math.min(1, press * 1.6));
       // Nearer to the player than the blocks, along the line of sight, so it stays over what it points at.
       at.lerp(this.camera.position, 0.06);
       this.hands[i].draw(hand, at, slam, { normal: 1, small: 0.74, dressing: 1.45 }[this.show]);
@@ -167,12 +150,7 @@ export class Stage {
 
     const over = hands.some((hand) => Math.abs(hand.x - BUZZER.x) < BUZZER.halfWidth && hand.visible);
     const pulse = this.calm ? 0.5 : 0.5 + 0.5 * Math.sin(tMs / 260);
-    this.cap.position.y = -0.3 - 0.5 * Math.sin(press * Math.PI * 0.5);
-    this.cap.material.emissiveIntensity = this.buzzerLit ? 0.35 + 0.25 * pulse + press * 1.2 : 0.03 + press * 0.4;
-    const above = Math.max(0, 1 - this.sunk * 4); // see-through parts would shine through the floor
-    this.buzzerGlow.material.opacity = above * (this.buzzerLit ? 0.35 + 0.2 * pulse + press * 0.6 : press * 0.3);
-    this.halo.material.opacity = above * (over ? 1 : 0.3);
-    this.halo.scale.setScalar(1 + (1 - press) * press * 2.2);
+    this.buzzer.render({ up: this.buzzerUp, lit: this.buzzerLit, over, pulse, press });
 
     this.screen.show(this.board, this.calm);
     const near = hands.filter((h) => h.visible).map((h) => world.padUnder(h)?.id ?? null);
@@ -314,46 +292,6 @@ export class Stage {
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
   }
-}
-
-const place = (x: number, y: number) => new THREE.Vector3((x - 0.5) * W, (0.5 - y) * H, 0);
-
-/** An empty picture frame, a little larger than an answer block. */
-function frameShape() {
-  const box = (path: THREE.Path, w: number, h: number, r: number) => {
-    path.moveTo(-w + r, -h);
-    path.lineTo(w - r, -h);
-    path.quadraticCurveTo(w, -h, w, -h + r);
-    path.lineTo(w, h - r);
-    path.quadraticCurveTo(w, h, w - r, h);
-    path.lineTo(-w + r, h);
-    path.quadraticCurveTo(-w, h, -w, h - r);
-    path.lineTo(-w, -h + r);
-    path.quadraticCurveTo(-w, -h, -w + r, -h);
-    return path;
-  };
-  const shape = box(new THREE.Shape(), 1.72, 1.02, 0.34) as THREE.Shape;
-  shape.holes.push(box(new THREE.Path(), 1.54, 0.84, 0.24));
-  return new THREE.ExtrudeGeometry(shape, { depth: 0.16, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 });
-}
-
-function glow(color: number, size: number) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const c = canvas.getContext('2d')!;
-  const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.35, 'rgba(255,255,255,.35)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  c.fillStyle = g;
-  c.fillRect(0, 0, 128, 128);
-  const sprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: new THREE.CanvasTexture(canvas), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    }),
-  );
-  sprite.scale.setScalar(size);
-  return sprite;
 }
 
 /** Night-time studio wall: two sweeping spotlights printed in halftone dots, like an old show poster. */

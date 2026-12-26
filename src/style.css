@@ -72,6 +72,17 @@ button:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
 .scores .away, .final .away { opacity: .55; }
 .scores b, .final b { font: 400 1.35rem/1.2 var(--poster); }
 .scores .active { background: var(--sand); color: var(--night); }
+/* A friend's table, drawn on the stage behind this see-through window. */
+.scores i, .final i { display: none; }
+.scores[data-friends] { --wide: min(17.5vw, 300px); }
+.scores[data-friends='2'] { --wide: min(15vw, 24vh, 260px); }
+.scores[data-friends='3'] { --wide: min(13vw, 17vh, 220px); }
+.scores .live { display: grid; grid-template-columns: 1fr auto; gap: 0; min-width: 0; width: var(--wide); padding: 0; border-left: 0; background: none; box-shadow: 0 0 0 3px var(--player); overflow: hidden; }
+.scores .live span, .scores .live b { padding: .4em .8em; background: #0c2a49e6; align-self: stretch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scores .live span { display: flex; align-items: center; }
+.scores .live i { display: block; grid-column: 1 / -1; aspect-ratio: 1.12; }
+.scores .live.active { box-shadow: 0 0 0 5px var(--sand); }
+.scores .live.active span, .scores .live.active b { background: var(--sand); }
 
 .corner { position: absolute; left: 24px; bottom: 24px; display: grid; gap: .5rem; justify-items: start; }
 .picture { position: relative; width: 190px; container-type: inline-size; }

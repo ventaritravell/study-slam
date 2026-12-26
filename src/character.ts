@@ -28,13 +28,19 @@ type Store = Pick<Storage, 'getItem' | 'setItem'>;
 const KEY = 'study-slam:character';
 
 export function loadCharacter(store?: Store): Character {
-  let saved: Partial<Record<keyof Character, unknown>> = {};
+  let saved: unknown;
   try {
     store ??= localStorage; // some browsers refuse even to hand this over
-    saved = Object(JSON.parse(store.getItem(KEY) ?? '{}'));
+    saved = JSON.parse(store.getItem(KEY) ?? '{}');
   } catch {
     // Damaged or blocked storage: start with the default.
   }
+  return tidyCharacter(saved);
+}
+
+/** Whatever was saved or sent, with the default for each part that makes no sense. */
+export function tidyCharacter(raw: unknown): Character {
+  const saved = Object(raw) as Partial<Record<keyof Character, unknown>>;
   const one = <T>(list: readonly T[], value: unknown, otherwise: T) => (list.includes(value as T) ? (value as T) : otherwise);
   const place = (list: readonly unknown[], value: unknown) => (Number.isInteger(value) && list[value as number] ? (value as number) : 0);
   return {

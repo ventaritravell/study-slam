@@ -1,7 +1,9 @@
+import { DEFAULT, tidyCharacter, type Character } from '../character';
 import type { Key } from '../i18n';
 import { Match, type Game, type Player } from '../match/match';
 import type { Round } from '../quiz/types';
 import { FriendMatch, play, snapshot, type Move, type Snapshot } from './friendMatch';
+import { Outbox, pack, tidyPacket, unpack, type Live, type Packet } from './live';
 
 /** A line to one friend's computer. */
 export type Link = {
@@ -9,21 +11,26 @@ export type Link = {
   close(): void;
   onMessage: (message: unknown) => void;
   onClose: () => void;
+  /** How often hands may be sent over this line, in ms. */
+  liveEveryMs?: number;
+  /** Whether it is still busy with earlier messages. */
+  busy?(): boolean;
 };
 
-export type Member = { id: string; name: string; ready: boolean; here: boolean };
+export type Member = { id: string; name: string; ready: boolean; here: boolean; look: Character };
 export type Refusal = Extract<Key, 'roomFull' | 'roomPlaying'>;
 
-type ToHost = Move | { type: 'hello'; name: string; token: string } | { type: 'ready'; ready: boolean } | { type: 'ping' };
+type ToHost = Move | { type: 'hello'; name: string; token: string; look?: Character } | { type: 'live'; live: Packet } | { type: 'ready'; ready: boolean } | { type: 'ping' };
 type ToFriend =
   | { type: 'room'; you: string; members: Member[] }
   | { type: 'refused'; why: Refusal }
   | { type: 'start'; players: Player[]; rounds: Round[] }
   | { type: 'news'; news: Snapshot }
+  | { type: 'live'; id: string; live: Packet }
   | { type: 'ping' };
 
 /** What the page does when something changes. */
-export type RoomEvents = { changed(): void; started(match: Game, me: string): void; lost(why: Key): void };
+export type RoomEvents = { changed(): void; started(match: Game, me: string): void; lost(why: Key): void; seen?(id: string, live: Live): void };
 
 export const MOST = 4;
 const PING_MS = 2000;
@@ -32,7 +39,7 @@ const NAME_LENGTH = 14;
 
 export const tidyName = (name: unknown) => String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, NAME_LENGTH).trim();
 
-type Seat = Member & { token: string; link: Link | null; heard: number };
+type Seat = Member & { token: string; link: Link | null; heard: number; outbox: Outbox };
 
 /** The room on the computer of whoever created it. It is the referee: it runs the match and tells everyone. */
 export class HostRoom {
@@ -44,12 +51,12 @@ export class HostRoom {
   private pinged = 0;
   private made = 1;
 
-  constructor(name: string, private events: RoomEvents, private now: () => number) {
-    this.seats = [{ id: this.me, name: tidyName(name), ready: false, here: true, token: '', link: null, heard: 0 }];
+  constructor(name: string, private events: RoomEvents, private now: () => number, look = DEFAULT) {
+    this.seats = [{ id: this.me, name: tidyName(name), ready: false, here: true, look, token: '', link: null, heard: 0, outbox: new Outbox() }];
   }
 
   get members(): Member[] {
-    return this.seats.map(({ id, name, ready, here }) => ({ id, name, ready, here }));
+    return this.seats.map(({ id, name, ready, here, look }) => ({ id, name, ready, here, look }));
   }
 
   private get playing() {
@@ -67,7 +74,7 @@ export class HostRoom {
       const message = read<ToHost>(raw);
       if (!message) return;
       if (!seat) {
-        if (message.type === 'hello') seat = this.welcome(link, tidyName(message.name), String(message.token));
+        if (message.type === 'hello') seat = this.welcome(link, tidyName(message.name), String(message.token), tidyCharacter(message.look));
         return;
       }
       if (seat.link !== link) return; // they have come back on another line
@@ -78,6 +85,9 @@ export class HostRoom {
       } else if ((message.type === 'buzz' || message.type === 'answer' || message.type === 'skip') && this.match) {
         play(this.match, seat.id, message, this.now());
         this.tellMatch();
+      } else if (message.type === 'live') {
+        const live = tidyPacket(message.live);
+        if (live) this.pass(seat.id, live);
       }
     };
     link.onClose = () => {
@@ -85,7 +95,7 @@ export class HostRoom {
     };
   }
 
-  private welcome(link: Link, name: string, token: string) {
+  private welcome(link: Link, name: string, token: string, look: Character) {
     const known = token ? this.seats.find((s) => s.token === token && !s.here) : undefined;
     const why: Refusal | null = known ? null : this.playing ? 'roomPlaying' : this.seats.length >= MOST ? 'roomFull' : null;
     if (why) {
@@ -93,8 +103,8 @@ export class HostRoom {
       setTimeout(() => link.close(), 500); // lets the message out first
       return;
     }
-    const seat: Seat = known ?? { id: 'p' + ++this.made, name: '', ready: false, here: true, token, link, heard: 0 };
-    Object.assign(seat, { link, here: true, ready: false, heard: this.now() });
+    const seat: Seat = known ?? { id: 'p' + ++this.made, name: '', ready: false, here: true, look, token, link, heard: 0, outbox: new Outbox() };
+    Object.assign(seat, { link, here: true, ready: false, look, heard: this.now(), outbox: new Outbox() });
     if (!known) {
       const taken = (n: string) => this.seats.some((s) => s.name.toLowerCase() === n.toLowerCase());
       const plain = name || '?';
@@ -124,6 +134,16 @@ export class HostRoom {
     this.tellRoom();
   }
 
+  /** Shows friends this player's hands and table. */
+  show(live: Live) {
+    this.pass(this.me, pack(live));
+  }
+
+  private pass(id: string, packet: Packet) {
+    for (const seat of this.seats) if (seat.link && seat.id !== id) seat.outbox.put(id, packet);
+    if (id !== this.me) this.events.seen?.(id, unpack(packet));
+  }
+
   start(rounds: Round[]) {
     if (!this.canStart) return;
     const t = this.now();
@@ -151,6 +171,7 @@ export class HostRoom {
       this.pinged = t;
       for (const { link } of this.seats) if (link) send(link, { type: 'ping' });
     }
+    for (const { link, outbox } of this.seats) if (link) outbox.flush(t, link, (id, live) => send(link, { type: 'live', id, live }));
     for (const seat of [...this.seats]) if (seat.link && t - seat.heard > SILENT_MS) this.drop(seat);
   }
 
@@ -185,12 +206,13 @@ export class FriendRoom {
   private heard: number;
   private pinged = 0;
   private over = false;
+  private outbox = new Outbox();
 
-  constructor(name: string, token: string, private link: Link, private events: RoomEvents, private now: () => number) {
+  constructor(name: string, token: string, private link: Link, private events: RoomEvents, private now: () => number, look = DEFAULT) {
     this.heard = now();
     link.onMessage = (raw) => this.hear(raw);
     link.onClose = () => this.end('roomClosed');
-    send(link, { type: 'hello', name: tidyName(name), token });
+    send(link, { type: 'hello', name: tidyName(name), token, look });
   }
 
   private hear(raw: unknown) {
@@ -209,6 +231,10 @@ export class FriendRoom {
       this.match = new FriendMatch(message.players, message.rounds, (move) => send(this.link, move));
       this.events.started(this.match, this.me);
     }
+    if (message.type === 'live') {
+      const live = tidyPacket(message.live);
+      if (live && message.id !== this.me) this.events.seen?.(String(message.id), unpack(live));
+    }
     if (message.type === 'news') this.match?.take(message.news, this.me, this.now());
   }
 
@@ -218,9 +244,15 @@ export class FriendRoom {
     if (this.me) send(this.link, { type: 'ready', ready });
   }
 
+  /** Shows friends this player's hands and table. */
+  show(live: Live) {
+    if (this.me) this.outbox.put(this.me, pack(live));
+  }
+
   tick() {
     const t = this.now();
     if (this.over) return;
+    this.outbox.flush(t, this.link, (_, live) => send(this.link, { type: 'live', live }));
     if (t - this.pinged >= PING_MS) {
       this.pinged = t;
       send(this.link, { type: 'ping' });

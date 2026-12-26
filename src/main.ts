@@ -356,12 +356,29 @@ function trouble(why: Key, to: Screen = 'friends') {
   translate();
 }
 
+/** A friend in this match who is there to be seen. */
+const seen = (id: string) => room !== null && together() && id !== scene!.me && !scene!.away.has(id);
+
+function seatFriends() {
+  stage.seat((room?.members ?? []).filter((m) => m.id !== room!.me));
+}
+
+/** Shows friends what happens on this table. */
+function share(states: HandState[], hits: number[]) {
+  room?.show({
+    hands: states, hits, pads: world.pads.length, chosen: world.pads.find((pad) => pad.chosen)?.number ?? 0,
+    blocks: world.locked ? [] : [...world.blocks.values()], // only while this player may move them
+  });
+}
+
 const roomEvents: RoomEvents = {
+  seen: (id, live) => stage.friendDid(id, live, performance.now()),
   changed: () => {
     if (scene && together() && room) {
       const here = room.members.filter((m) => m.here).map((m) => m.id);
       scene.away = new Set(scene.match.players.map((p) => p.id).filter((id) => !here.includes(id)));
     }
+    seatFriends();
     showRoom();
     if (screen === 'end') showEnd();
   },
@@ -429,7 +446,7 @@ $('#naming').onsubmit = (e) => {
   e.preventDefault();
   if ($('#create').hidden) return $('#join').click(); // came with an invite: Enter joins
   void enter(async (name) => {
-    const mine = new HostRoom(name, roomEvents, clock);
+    const mine = new HostRoom(name, roomEvents, clock, loadCharacter());
     const opened = await openRoom((link) => mine.accept(link));
     roomCode = opened.code;
     hangUp = opened.close;
@@ -444,7 +461,7 @@ $('#joining').onsubmit = (e) => {
     const line = await joinRoom(code);
     roomCode = code;
     hangUp = line.close;
-    room = new FriendRoom(name, token(), line.link, roomEvents, clock);
+    room = new FriendRoom(name, token(), line.link, roomEvents, clock, loadCharacter());
   });
 };
 
@@ -717,7 +734,10 @@ function apply(states: HandState[], now: number) {
       else startMatch();
     }
   } else if (screen === 'match') {
+    const hits = events.flatMap((e) => (e.type === 'press' && stage.buzzerUp ? [0] : e.type === 'choose' ? [Number(e.id)] : []));
+    const key = world.pads.find((pad) => pad.number === keyNumber(sign));
     scene!.update({ sign }, events, now);
+    if (together()) share(states, key ? [...hits, key.number] : hits);
     if (scene!.match.view.phase === 'end') finish(now);
   } else if (screen === 'end') {
     const thumb = sign?.name === 'thumbsUp' && sign.ms >= THUMB_MS && (sign.ms === Infinity || now - sign.ms > endedAt);
@@ -759,13 +779,19 @@ function showMatch(now: MatchScene) {
   const hud = now.hud(lang, !camera);
   say(hud);
   scoreList($('.scores'), hud.scores);
+  // Next to their name, friends are seen at their own table. While blocks are out there is room for one: whoever has them.
+  const { players, view } = now.match;
+  const friends = players.filter((p) => seen(p.id)).map((p) => p.id);
+  const shown = friends.length > 1 && world.blocks.size ? friends.filter((id) => id === view.askedTo) : friends;
+  $('.scores').dataset.friends = String(shown.length);
+  players.forEach(({ id }, i) => $('.scores').children[i].classList.toggle('live', shown.includes(id)));
 }
 
 function scoreList(list: HTMLElement, scores: Score[]) {
   while (list.children.length > scores.length) list.lastElementChild!.remove();
   while (list.children.length < scores.length) {
     const item = document.createElement('li');
-    item.append(document.createElement('span'), document.createElement('b'));
+    item.append(document.createElement('span'), document.createElement('b'), document.createElement('i'));
     list.append(item);
   }
   scores.forEach(({ name, points, active, colour, away }, i) => {
@@ -891,5 +917,15 @@ function draw() {
   if (screen === 'character') stage.render(nowhere, onShow(now), now);
   else if (big) stage.render(nowhere, [NO_HAND, NO_HAND], now);
   else stage.render(world, hands, now);
+  if (screen === 'match' && together()) showFriends(now);
+}
+
+/** Draws each friend's table into its place in the list of scores. */
+function showFriends(now: number) {
+  const task = scene!.match.view.task;
+  scene!.match.players.forEach(({ id }, i) => {
+    const item = $('.scores').children[i];
+    if (item?.classList.contains('live')) stage.renderFriend(id, item.children[2], task?.options.map((o) => o.label[lang]) ?? [], now);
+  });
 }
 draw();

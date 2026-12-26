@@ -100,6 +100,7 @@ function lineOver(board: Board, lock: Lock, to: string, from: string) {
       early.splice(0).forEach(listener);
     },
     onClose: () => {},
+    liveEveryMs: 120, // these servers are free and shared by everyone
   };
   return {
     link, say,

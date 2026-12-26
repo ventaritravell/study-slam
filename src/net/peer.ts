@@ -116,6 +116,8 @@ function linkOver(line: DataConnection): Link {
       early.splice(0).forEach(listener);
     },
     onClose: () => {},
+    // Hands must never hold up a buzz.
+    busy: () => (line.dataChannel?.bufferedAmount ?? 0) > 8000,
   };
   line.on('data', (message) => (hear ? hear(message) : early.push(message)));
   line.on('close', () => link.onClose());
