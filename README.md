@@ -4,6 +4,8 @@ A 3D quiz show you play with friends using your hands. Work in progress for Cosm
 
 Kids already hang out on calls and already play games. Study Slam puts the studying inside both.
 
+**Play it: https://ventaritravell.github.io/study-slam/** (Chrome or Edge on a computer)
+
 ## Run it
 
 ```
@@ -83,3 +85,7 @@ Music: "Kid Games Music Comedy Situation Soundtrack Play Arcade" by chakong, cho
 
 Three.js (MIT), PeerJS (MIT), qrcode-generator (MIT), MediaPipe Tasks Vision (Apache 2.0), Vite and Vitest (MIT), fonts Bowlby One and Atkinson Hyperlegible Next
 (SIL Open Font License).
+
+## Rights
+
+Copyright (c) 2026 ventaritravell. All rights reserved. The code is here to be read and judged, not reused: see [LICENSE](LICENSE).
