@@ -6,5 +6,5 @@ it('English and Spanish have the same texts, none empty', () => {
   for (const lang of ['en', 'es'] as const) for (const s of Object.values(STRINGS[lang])) expect(s.trim()).not.toBe('');
 });
 it('looks texts up by language', () => {
-  expect(t('slam', 'en')).not.toBe(t('slam', 'es'));
+  expect(t('findRed', 'en')).not.toBe(t('findRed', 'es'));
 });

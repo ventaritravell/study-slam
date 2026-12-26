@@ -15,7 +15,8 @@ Open http://localhost:5190 in Chrome or Edge.
 
 ## Play
 
-Turn on the camera, warm up, then play eight maths questions against a ghost: your own earlier times, or a made-up
+Turn on the camera and warm up: your own picture fills the screen with see-through buttons on it, so you learn where to
+put your hands. Then play eight maths questions against a ghost: your own earlier times, or a made-up
 player the first time.
 
 | | Camera | Mouse and keys |

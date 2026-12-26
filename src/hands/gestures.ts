@@ -25,7 +25,7 @@ const SAME_PLACE = 0.7;
 const KEEP_MS = 320;
 
 /** Middle part of the picture that covers the whole stage, so players never reach out of view. */
-const REACH = { x0: 0.2, x1: 0.8, y0: 0.2, y1: 0.8 };
+export const REACH = { x0: 0.2, x1: 0.8, y0: 0.2, y1: 0.8 };
 
 const WRIST = 0;
 const MIDDLE_KNUCKLE = 9;

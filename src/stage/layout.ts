@@ -47,6 +47,9 @@ export type Block = Spot & { home: Spot; held: boolean; slot: string | null; fly
 export type Slot = Spot & { id: string };
 /** A square button on the table. */
 export type Pad = Spot & { id: string; number: number; chosen?: boolean };
+/** Two on each side of the red one, in the order of the answers on the screen. */
+const PAD_X = [0.115, 0.285, 0.715, 0.885];
+export const colourPads = (n: number): Pad[] => PAD_X.slice(0, n).map((x, i) => ({ id: String(i + 1), number: i + 1, x, y: BUZZER.y }));
 /** How a block is drawn. Without a label it is a plain cube. */
 export type Look = { label?: string; number?: number; tone?: 'plain' | 'dim' | 'right' | 'wrong'; charge?: number };
 

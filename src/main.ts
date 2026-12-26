@@ -1,6 +1,7 @@
 import '@fontsource/bowlby-one';
 import '@fontsource-variable/atkinson-hyperlegible-next';
 import './style.css';
+import { CameraGuide } from './cameraGuide';
 import { loadCharacter, saveCharacter } from './character';
 import { characterPanel } from './characterPanel';
 import { GoNoGo } from './goNoGo';
@@ -11,12 +12,13 @@ import type { CameraInput } from './input/camera';
 import { cameraProblem } from './input/cameraProblem';
 import { MouseInput } from './input/mouse';
 import { loadRecords, saveRecords } from './match/ghost';
-import { MatchScene } from './match/scene';
+import { MatchScene, keyNumber } from './match/scene';
 import { MATHS } from './quiz/maths';
 import { prepare } from './quiz/prepare';
 import { fontReady } from './stage/label';
-import { SLOT, World, type StageEvent } from './stage/layout';
+import { SLOT, World, colourPads } from './stage/layout';
 import { Stage } from './stage/stage';
+import { WarmUp, type WarmUpStep } from './warmUp';
 
 const QUESTIONS = 8;
 const PACK = 'maths';
@@ -50,7 +52,7 @@ $('#ui').innerHTML = `
     <p class="kicker"></p><h2></h2><p class="detail"></p>
     <div class="clock" aria-hidden="true"><i></i></div>
   </section>
-  <aside class="corner" hidden><span class="hint"></span></aside>
+  <aside class="corner" hidden><div class="picture"></div><span class="hint"></span></aside>
   <div class="next">
     <button class="button quiet" id="switch" data-t="useMouse"></button>
     <button class="button quiet" id="skip" data-t="skipWarmUp"></button>
@@ -104,7 +106,8 @@ let nextBlock = 0;
 /** An empty stage to choose a character on. A match that was interrupted keeps its blocks. */
 const nowhere = new World();
 nowhere.slots = [];
-const learned = { point: 0, grab: false, slam: false, sign: false };
+const warm = new WarmUp();
+const guide = new CameraGuide($('.picture'));
 
 /** Where practice blocks appear: spread over the left and the top, never on top of the ring. */
 const HOMES = [[0.18, 0.5], [0.3, 0.25], [0.5, 0.3], [0.2, 0.72], [0.38, 0.5]] as const;
@@ -190,6 +193,7 @@ function newBlock(index = nextBlock++) {
 function clearStage() {
   world.clear();
   world.locked = false;
+  world.pads = [];
   world.slots = [{ id: 'ring', ...SLOT }];
 }
 
@@ -207,9 +211,15 @@ function warmUp() {
   test = null;
   scene = null;
   clearStage();
-  const ready = learned.grab && learned.slam && learned.sign;
-  if (!ready) newBlock();
-  go(ready ? 'lobby' : 'warmUp');
+  practise();
+}
+
+/** Puts out what the current warm-up step needs. */
+function practise() {
+  world.clear();
+  world.pads = warm.step === 'grab' || warm.step === 'sign' ? [] : colourPads(4);
+  if (warm.step === 'grab') newBlock();
+  go(warm.step === 'done' ? 'lobby' : 'warmUp');
 }
 
 function startMatch() {
@@ -228,9 +238,8 @@ function finish(now: number) {
 }
 
 $('#skip').onclick = () => {
-  Object.assign(learned, { grab: true, slam: true, sign: true });
-  world.clear();
-  go('lobby');
+  warm.skip();
+  practise();
 };
 $('#rematch').onclick = startMatch;
 $('#leave').onclick = $('#practice').onclick = warmUp;
@@ -266,7 +275,8 @@ $('#camera').onclick = async () => {
     if (starting !== mine) return; // the player chose the mouse meanwhile
     starting = null;
     camera = mine;
-    $('.corner').prepend(camera.video);
+    $('.picture').prepend(camera.video);
+    $('.picture').style.setProperty('--shape', String(camera.video.videoWidth / camera.video.videoHeight));
     begin();
   } catch (error) {
     if (starting !== mine) return;
@@ -297,7 +307,6 @@ const clock = () => Math.max(latest, performance.now() - 200);
 
 /** Runs once per hand picture, so no swing is missed even if drawing is slower. */
 function apply(states: HandState[], now: number) {
-  const moved = states.reduce((sum, s, i) => sum + (s.visible && hands[i].visible ? Math.hypot(s.x - hands[i].x, s.y - hands[i].y) : 0), 0);
   latest = now;
   hands = states;
   if (screen === 'welcome' || screen === 'character') return;
@@ -312,18 +321,15 @@ function apply(states: HandState[], now: number) {
   const pressed = events.some((e) => e.type === 'press');
   const sign = clearestSign(states);
 
+  if (screen === 'warmUp' || screen === 'lobby') {
+    const key = world.pads.find((pad) => pad.number === keyNumber(sign));
+    if (key) events.push({ type: 'choose', id: key.id });
+    for (const e of events) if (e.type === 'choose') for (const pad of world.pads) pad.chosen = pad.id === e.id;
+  }
   if (screen === 'warmUp') {
-    learned.point += moved;
-    learned.slam ||= pressed;
-    learned.sign ||= sign?.name === 'thumbsUp' && sign.ms >= THUMB_MS;
-    if (events.some(dropped)) {
-      learned.grab = true;
-      setTimeout(() => screen === 'warmUp' && newBlock(), 700);
-    }
-    if (learned.grab && learned.slam && learned.sign) {
-      world.clear();
-      go('lobby');
-    }
+    const { step } = warm;
+    warm.see(events, sign?.name === 'thumbsUp' && sign.ms >= THUMB_MS);
+    if (warm.step !== step && warm.step !== 'slam') practise(); // the red button is already there
   } else if (screen === 'lobby') {
     if (pressed) startMatch();
   } else if (screen === 'match') {
@@ -335,7 +341,6 @@ function apply(states: HandState[], now: number) {
   }
   test?.update(now, events, states.some((s) => s.slam), states.some((s) => s.visible));
 }
-const dropped = (e: StageEvent) => e.type === 'drop' && e.slot !== null;
 
 $('#test').onclick = $('#again').onclick = () => {
   test = new GoNoGo();
@@ -360,9 +365,10 @@ function say({ title, detail = '', kicker = '', mood = 'plain', time = null }: L
   if (time !== null) $('.clock i').style.transform = `scaleX(${time})`;
 }
 
+const STEPS: Record<WarmUpStep, Key> = { colours: 'findColours', slam: 'findRed', grab: 'grab', sign: 'sign', done: 'begin' };
 function showWarmUp() {
-  const next: Key = learned.point < 1.5 && !learned.grab && !learned.slam ? 'point' : !learned.grab ? 'grab' : !learned.slam ? 'slam' : 'sign';
-  say({ title: t(next, lang), detail: camera ? '' : t('mouseHelp', lang) });
+  const step = warm.step === 'colours' ? `${warm.found.size} / 4` : '';
+  say({ title: t(STEPS[warm.step], lang), detail: camera ? step : t('mouseHelp', lang) });
 }
 
 function showMatch(now: MatchScene) {
@@ -468,12 +474,22 @@ function draw() {
     const again = Object.keys(loadRecords(PACK)).length > 0;
     say({ title: t('begin', lang), detail: t(again ? 'ghostYou' : 'beginHow', lang) });
   }
+  // While practising, the picture is big and the stage is empty: everything happens on the picture.
+  const big = camera !== null && (screen === 'warmUp' || screen === 'lobby');
+  document.body.classList.toggle('big', big);
+  if (big) stage.buzzerUp = false;
+  if (camera && screen !== 'handTest') {
+    const buzzer = screen === 'match' ? scene!.buzzerUp : big && (screen === 'lobby' || world.pads.length > 0);
+    const redLit = screen === 'match' ? stage.buzzerLit : screen === 'lobby' || warm.step === 'slam';
+    guide.render(world, hands, { red: buzzer, redLit, found: screen === 'warmUp' ? warm.found : undefined, practice: big });
+  }
   $('.corner').classList.toggle('aside', screen === 'match'); // off the table
   $('.prompt').classList.toggle('unseen', screen === 'match'); // the big screen says it; this is for screen readers
   stage.board = screen === 'match' ? scene!.hud(lang, !camera) : null;
   if (screen === 'match') showMatch(scene!);
   if (test) showTest(test);
   if (screen === 'character') stage.render(nowhere, onShow(now), now);
+  else if (big) stage.render(nowhere, [NO_HAND, NO_HAND], now);
   else stage.render(world, hands, now);
 }
 draw();

@@ -2,6 +2,7 @@ import type { HandState, Sign, SignName } from '../hands/types';
 import { t as say, type Key, type Lang } from '../i18n';
 import type { Round, Shown } from '../quiz/types';
 import type { BoardView, Tile } from '../stage/board';
+import { colourPads } from '../stage/layout';
 import type { StageEvent, World } from '../stage/layout';
 import { Ghost } from './ghost';
 import { Match, type Records } from './match';
@@ -82,7 +83,7 @@ export class MatchScene {
 
   /** Number keys. Fingers held up do not answer: a hand on its way to a button often looks like a number. */
   private keys(sign: Sign | null) {
-    const number = sign?.ms === Infinity ? FINGERS[sign.name] : undefined;
+    const number = keyNumber(sign);
     if (number) this.choose(number);
   }
 
@@ -134,7 +135,7 @@ export class MatchScene {
     else if (!world.pads.length || this.padsFor !== about) {
       this.padsFor = about;
       this.chosen = 0;
-      world.pads = v.task!.options.map((_, i) => ({ id: String(i + 1), number: i + 1, x: PADS[i], y: 0.82 }));
+      world.pads = colourPads(v.task!.options.length);
     }
     for (const pad of world.pads) pad.chosen = pad.number === this.chosen;
     this.buzzerLit = match.mayBuzz(ME) || (picking && this.chosen > 0);
@@ -216,10 +217,11 @@ export class MatchScene {
   }
 }
 
-/** The coloured buttons, two on each side of the red one. */
-const PADS = [0.115, 0.285, 0.715, 0.885];
 const ROW = 0.44;
 const across = (i: number, n: number) => 0.5 + (i - (n - 1) / 2) * 0.235;
 const optionOf = (blockId: string) => blockId.split(':')[1];
 
 const slotsFor = (task: Shown) => task.right.map((_, i) => ({ id: 'place' + i, x: across(i, task.right.length), y: 0.75 }));
+
+/** The number key that was pressed, if any. Fingers held up in front of a camera never last for ever. */
+export const keyNumber = (sign: Sign | null) => (sign?.ms === Infinity ? FINGERS[sign.name] : undefined);
