@@ -75,6 +75,8 @@ plays the ghost, and the questions are in `src/quiz/geography.ts`. Flags come fr
 4. **Friends on the stage** (`src/net/live.ts`, `src/stage/contestant.ts`): about ten times a second each computer sends where its
    player's hands, fingers, pressed buttons and blocks are. The others draw that player's character doing the same, in a circle
    under the round screen (`src/stage/stage.ts`). Nobody downloads a model: every character is built from simple shapes in code.
+5. **Fur** (`src/stage/fur.ts`): the skin is drawn up to 16 times, each copy a little further out, keeping only small dots that get
+   thinner towards the tips. Together the dots look like hairs. When a computer is slow, `src/stage/furPace.ts` draws fewer copies.
 
 No camera pictures are sent to friends. `tests/browser/two.html` shows two players side by side.
 

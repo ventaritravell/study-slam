@@ -91,7 +91,7 @@ describe('in a room', () => {
   });
   it('shows friends the character each one chose', () => {
     const { host, ana } = setUp();
-    expect(ana.members.map((m) => [m.look.skin, m.look.clothes])).toEqual([[3, 'stripes'], [0, 'space'], [0, 'stripes']]);
+    expect(ana.members.map((m) => [m.look.skin, m.look.clothes])).toEqual([[3, 'fur'], [0, 'space'], [0, 'fur']]);
     expect(host.members[1].look.clothes).toBe('space');
   });
 });

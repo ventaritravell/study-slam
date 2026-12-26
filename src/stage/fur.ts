@@ -28,34 +28,55 @@ export function furShape(skin: THREE.BufferGeometry, layers: number) {
   return shape;
 }
 
-/** `length`: how far the hairs stand out. `fine`: hairs side by side. Both in the units of the shape they grow on.
- * `layers`: as many as its shape has. `head`: keep it short where the player's own hair goes over it. */
-export function furPaint(color: number, { length, fine, layers, head = false }: { length: number; fine: number; layers: number; head?: boolean }) {
+type FurLook = {
+  /** How far the hairs stand out, and how many are side by side, in the units of the shape they grow on. */
+  length: number;
+  fine: number;
+  /** As many as its shape has. */
+  layers: number;
+  /** For a shape one unit high that is drawn this much longer. */
+  stretch?: number;
+  /** Hair is short under a top, between two heights, and under a hat, above the third. */
+  under?: [number, number, number];
+  /** And around the face: how high it is, half its width and half its height. */
+  face?: [number, number, number];
+  /** Rosy cheeks: how far from the middle and how high. */
+  cheeks?: [number, number];
+};
+
+export type Fur = THREE.MeshStandardMaterial & { below: { value: number } };
+
+export function furPaint(color: number, { length, fine, layers, stretch = 1, under = [9e3, 9e3, 9e3], face = [9e3, 1, 1], cheeks = [9e3, 9e3] }: FurLook): Fur {
+  /** Only what is lower than this has hair: the arm under a glove. */
+  const below = { value: 9e3 };
   // Soft edges come from the same smoothing that the rest of the picture has.
-  const paint = new THREE.MeshStandardMaterial({ color, roughness: 1, alphaToCoverage: true });
+  const paint = new THREE.MeshStandardMaterial({ color, roughness: 1, alphaToCoverage: true }) as Fur;
+  paint.below = below;
   paint.customProgramCacheKey = () => 'fur';
   paint.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { furLength: { value: length }, furFine: { value: fine }, furLayers: { value: layers }, furShare: share, furHead: { value: head ? 1 : 0 } });
+    Object.assign(shader.uniforms, { furLength: { value: length }, furFine: { value: fine }, furLayers: { value: layers }, furShare: share, furStretch: { value: stretch }, furBelow: below,
+      furUnder: { value: new THREE.Vector3(...under) }, furFace: { value: new THREE.Vector3(...face) }, furCheeks: { value: new THREE.Vector2(...cheeks) } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        uniform float furLength; uniform float furLayers; uniform float furShare; uniform float furHead; varying vec3 root; varying float up;`)
+        uniform float furLength; uniform float furLayers; uniform float furShare; uniform float furStretch; uniform vec3 furUnder; uniform vec3 furFace; varying vec3 root; varying float up;`)
       .replace('#include <begin_vertex>', `
         root = position;
         up = float(gl_InstanceID + 1) / max(1., floor(furLayers * furShare + .5));
         // Every tuft leans its own way, and all hang down a little.
         vec3 lean = vec3(sin(position.y * 9. + position.z * 5.), -.75, sin(position.x * 8. + position.y * 4.)) * .55;
-        // The hair on a head covers what is above a slope from the forehead to the neck.
-        float covered = furHead * smoothstep(-.1, .06, dot(position, vec3(0., .88, -.48)));
-        // Around the eyes it is short too.
-        if (position.z > 0.) covered = max(covered, furHead * (1. - smoothstep(.17, .27, length(vec2(abs(position.x) - .25, position.y - .1)))));
-        vec3 transformed = position + furLength * (1. - .85 * covered) * (normal * up + lean * up * up);`);
+        float y = position.y;
+        float covered = max(smoothstep(furUnder.x - .02, furUnder.x + .06, y) * (1. - smoothstep(furUnder.y - .06, furUnder.y + .02, y)), smoothstep(furUnder.z - .02, furUnder.z + .06, y));
+        float clear = position.z > 0. ? 1. - smoothstep(.7, 1.3, length(vec2(position.x / furFace.y, (y - furFace.x) / furFace.z))) : 0.;
+        vec3 grown = furLength * (1. - .9 * covered) * (1. - .6 * clear) * (normal * up + lean * up * up);
+        vec3 transformed = position + grown / vec3(1., furStretch, 1.);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float furFine; varying vec3 root; varying float up;
+        uniform float furFine; uniform float furStretch; uniform float furBelow; uniform vec2 furCheeks; varying vec3 root; varying float up;
         float dice(vec3 p) { p = fract(p * .3183 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+        if (root.y > furBelow) discard;
         // The nearest hair: one in every little cube, thinner towards its tip.
-        vec3 at = root * furFine;
+        vec3 at = root * vec3(1., furStretch, 1.) * furFine;
         vec3 cell = floor(at);
         float tall = .4 + .6 * dice(cell);
         float away = length(fract(at) - .5 - .3 * (vec3(dice(cell + 7.), dice(cell + 13.), dice(cell + 29.)) - .5));
@@ -63,7 +84,9 @@ export function furPaint(color: number, { length, fine, layers, head = false }: 
         float blur = clamp(length(fwidth(at)) * .5, .05, .5);
         diffuseColor.a = up > tall ? 0. : smoothstep(thick + blur, thick - blur, away);
         if (diffuseColor.a < .1) discard;
-        diffuseColor.rgb *= mix(.58, 1.14, up) * (.9 + .2 * dice(cell + 3.));`)
+        diffuseColor.rgb *= mix(.58, 1.14, up) * (.9 + .2 * dice(cell + 3.));
+        float rosy = root.z > 0. ? 1. - smoothstep(.05, .3, length(vec2(abs(root.x) - furCheeks.x, root.y - furCheeks.y))) : 0.;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.95, .2, .22), .5 * rosy);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         // Light shines through the tips around the edge.
         float edge = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.4);

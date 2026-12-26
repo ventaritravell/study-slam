@@ -7,7 +7,7 @@ const store = (value: string | null) => ({ value, getItem() { return this.value;
 describe('character', () => {
   it('is remembered', () => {
     const s = store(null);
-    const mine = { face: 'buns', hand: 'glove', skin: 3, glove: 2, clothes: 'space', object: 'beads' } as const;
+    const mine = { face: 'horns', hand: 'glove', skin: 3, glove: 2, clothes: 'space', object: 'beads' } as const;
     saveCharacter(mine, s);
     expect(loadCharacter(s)).toEqual(mine);
   });

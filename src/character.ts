@@ -1,16 +1,16 @@
 /** Everything a player can choose about how they look. */
 export const CHOICES = {
-  face: ['curls', 'long', 'buns', 'glasses', 'cap'],
+  face: ['puff', 'pebble', 'horns', 'ears', 'glasses', 'cap'],
   hand: ['bare', 'glove'],
   skin: [
-    { name: 'sky', color: 0x7688ea }, { name: 'pink', color: 0xf07fb4 }, { name: 'teal', color: 0x43b3af }, { name: 'sand', color: 0xe8cf74 },
-    { name: 'coral', color: 0xf47f5e }, { name: 'cream', color: 0xf0d9bd }, { name: 'brown', color: 0x96592f }, { name: 'deep', color: 0x5a3524 },
+    { name: 'blue', color: 0x0a74ee }, { name: 'sky', color: 0x7688ea }, { name: 'pink', color: 0xf07fb4 }, { name: 'teal', color: 0x43b3af }, { name: 'sand', color: 0xe8cf74 },
+    { name: 'coral', color: 0xf47f5e }, { name: 'cream', color: 0xf0d9bd }, { name: 'brown', color: 0x96592f },
   ],
   glove: [
     { name: 'white', color: 0xf7f4ff }, { name: 'sand', color: 0xebd989 }, { name: 'mint', color: 0x7fdcc8 },
     { name: 'pink', color: 0xff9cc8 }, { name: 'violet', color: 0x9b82f5 }, { name: 'night', color: 0x323a5c },
   ],
-  clothes: ['stripes', 'varsity', 'hoodie', 'space'],
+  clothes: ['fur', 'stripes', 'varsity', 'hoodie', 'space'],
   object: ['nothing', 'watch', 'beads', 'ring', 'bolt'],
 } as const;
 
@@ -24,10 +24,10 @@ export type Character = {
   object: (typeof CHOICES.object)[number];
 };
 
-export const DEFAULT: Character = { face: 'curls', hand: 'bare', skin: 0, glove: 0, clothes: 'stripes', object: 'nothing' };
+export const DEFAULT: Character = { face: 'puff', hand: 'bare', skin: 0, glove: 0, clothes: 'fur', object: 'nothing' };
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
-const KEY = 'study-slam:character';
+const KEY = 'study-slam:creature';
 
 export function loadCharacter(store?: Store): Character {
   let saved: unknown;

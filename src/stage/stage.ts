@@ -185,7 +185,7 @@ export class Stage {
     const at = [box.left - all.left, all.bottom - box.bottom, box.width, box.height] as const;
     const face = person.head.getWorldPosition(new THREE.Vector3());
     this.portrait.aspect = box.width / box.height;
-    this.portrait.position.copy(face).add(new THREE.Vector3(0.5, 0.15, 4.9).applyAxisAngle(new THREE.Vector3(0, 1, 0), person.group.rotation.y));
+    this.portrait.position.copy(face).add(new THREE.Vector3(0.5, 0.15, 6.2).applyAxisAngle(new THREE.Vector3(0, 1, 0), person.group.rotation.y));
     this.portrait.lookAt(face.setY(face.y + 0.06));
     this.portrait.updateProjectionMatrix();
     const { renderer, scene } = this;
