@@ -55,7 +55,7 @@ $('#ui').innerHTML = `
   <aside class="corner" hidden><div class="picture"></div><span class="hint"></span></aside>
   <div class="next">
     <button class="button quiet" id="switch" data-t="useMouse"></button>
-    <button class="button quiet" id="skip" data-t="skipWarmUp"></button>
+    <button class="button" id="skip" data-t="skipWarmUp"></button>
     <button class="button quiet" id="leave" data-t="leaveMatch"></button>
     <button class="button quiet" id="test" data-t="startTest"></button>
     <div class="mine">
@@ -239,7 +239,7 @@ function finish(now: number) {
 
 $('#skip').onclick = () => {
   warm.skip();
-  practise();
+  startMatch();
 };
 $('#rematch').onclick = startMatch;
 $('#leave').onclick = $('#practice').onclick = warmUp;
