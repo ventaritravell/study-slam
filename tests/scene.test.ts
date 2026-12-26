@@ -222,6 +222,13 @@ describe('pick', () => {
     frame({ slam: { t: opened + 200, x: BUZZER.x, pressedAt: opened - 50 } }, 5);
     expect(s.match.view.early).toBe('me');
   });
+  it('a click made while the picture was stuck is not too early', () => {
+    until('buzz');
+    const pressedAt = t + 880;
+    frame({ clicks: true, slam: { t: pressedAt + 250, x: BUZZER.x, pressedAt } }, 900);
+    until('answer');
+    expect(s.match.view.askedTo).toBe('me');
+  });
   it('a hidden page pauses the match instead of using up the time', () => {
     until('buzz');
     frame({}, 60000);

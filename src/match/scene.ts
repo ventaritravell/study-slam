@@ -61,13 +61,17 @@ export class MatchScene {
   /** `sign` is the sign the player is making with a hand that holds nothing. */
   update({ sign }: Pick<HandState, 'sign'>, events: StageEvent[], t: number) {
     // A hidden page stops sending pictures. Alone, the match waits for the player to come back. Friends do not wait.
-    if (this.ghost && t - this.last > 500) this.paused += t - this.last;
+    const stuck = this.ghost && t - this.last > 500;
+    if (stuck) this.paused += t - this.last;
+    // What was pressed meanwhile was pressed on the last picture, not before it.
+    const earliest = stuck ? this.now : -Infinity;
+    const when = (real: number) => Math.max(real - this.paused, earliest);
     this.last = t;
     this.now = t - this.paused;
     const { match, now } = this;
 
     for (const e of events) {
-      if (e.type === 'press') this.press(e.t - this.paused, e.pressedAt === undefined ? undefined : e.pressedAt - this.paused);
+      if (e.type === 'press') this.press(when(e.t), e.pressedAt === undefined ? undefined : when(e.pressedAt));
       if (e.type === 'choose' && this.myTurn) this.choose(Number(e.id));
     }
     if (this.myTurn) this.keys(sign);
