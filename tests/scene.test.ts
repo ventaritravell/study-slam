@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { NO_HAND, type HandState, type SignName } from '../src/hands/types';
-import { MatchScene } from '../src/match/scene';
+import { MatchScene, alone } from '../src/match/scene';
 import { prepare } from '../src/quiz/prepare';
 import type { Question } from '../src/quiz/types';
 import { BUZZER, HOLD_LIFT, World } from '../src/stage/layout';
@@ -59,7 +59,7 @@ const hold = (name: SignName, ms: number) => {
 };
 const start = (kind: 'pick' | 'sort', records = {}) => {
   world = new World();
-  s = new MatchScene(world, prepare([question(kind)], 1, () => 0.4), records);
+  s = new MatchScene(world, alone(prepare([question(kind)], 1, () => 0.4), records));
   t = 5000;
   hand = { ...NO_HAND, visible: true };
   s.start(t);

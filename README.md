@@ -19,6 +19,9 @@ Turn on the camera and warm up: your own picture fills the screen with see-throu
 put your hands. Then play eight geography questions (flags, countries, capitals) against a ghost: your own earlier times, or a made-up
 player the first time.
 
+Or choose **Play with friends**: one of you creates a room and sends the invite link, and two to four of you play the same
+match, each on your own computer. There is no voice in the game yet, so talk on a call while you play.
+
 | | Camera | Mouse and keys |
 |---|---|---|
 | Buzz | Slam your hand down | Space |
@@ -53,6 +56,17 @@ The game is in English and Spanish. Before you start, "Change character" lets yo
 plays the ghost, and the questions are in `src/quiz/geography.ts`. Flags come from
 [flag-icons](https://github.com/lipis/flag-icons) (MIT).
 
+## How playing together works
+
+1. **Meeting** (`src/net/peer.ts`): the room code is looked up at PeerJS, a free service that introduces two computers to each
+   other. After that they talk directly. If a network blocks that, PeerJS's free relay passes the messages on.
+2. **One referee** (`src/net/room.ts`): the computer that created the room runs the match, keeps the scores and tells the
+   others what to show. Someone who drops out can come back with the same code and keeps their score.
+3. **A fair buzz** (`src/net/friendMatch.ts`): each computer times its own player, from the moment the button came on *there*.
+   The referee waits 0.4 seconds for everyone's time and the shortest wins, so a slow connection does not cost the point.
+
+No camera pictures are sent to friends. `tests/browser/two.html` shows two players side by side.
+
 ## Checking it
 
 `npm test` includes measurements taken from photos of real hands (`tests/realHands.ts`). The **hand test** (`src/goNoGo.ts`, open the page with `?handtest`): 20 slams, 20 blocks and two calm minutes, to check that the controls are reliable.
@@ -61,5 +75,7 @@ plays the ghost, and the questions are in `src/quiz/geography.ts`. Flags come fr
 
 Built with Claude Code (Anthropic), which wrote the code, tests and design document from the owner's idea and decisions.
 
-Three.js (MIT), MediaPipe Tasks Vision (Apache 2.0), Vite and Vitest (MIT), fonts Bowlby One and Atkinson Hyperlegible Next
+Music: "Kid Games Music Comedy Situation Soundtrack Play Arcade" by chakong, chosen by the owner, who also chose the two button sounds.
+
+Three.js (MIT), PeerJS (MIT), MediaPipe Tasks Vision (Apache 2.0), Vite and Vitest (MIT), fonts Bowlby One and Atkinson Hyperlegible Next
 (SIL Open Font License).

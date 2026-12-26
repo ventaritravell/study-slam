@@ -27,6 +27,11 @@ export type MatchView = {
   scores: Record<string, number>;
 };
 
+/** What the stage needs from a match, whether it is run here or on a friend's computer. */
+export type Game = Pick<Match, 'view' | 'players' | 'rounds' | 'round' | 'buzz' | 'mayBuzz' | 'answer' | 'skip' | 'tick' | 'missed' | 'records'>;
+
+export const mayBuzz = (v: MatchView, id: string) => v.phase === 'buzz' || (v.phase === 'steal' && id !== v.learner);
+
 export const TIMES = {
   buzz: 15000, steal: 5000, pick: 12000, sort: 15000, teach: 20000, checked: 3500, earlyLock: 500, noSkip: 800,
 };
@@ -83,8 +88,7 @@ export class Match {
   }
 
   mayBuzz(id: string) {
-    const v = this.view;
-    return v.phase === 'buzz' || (v.phase === 'steal' && id !== v.learner);
+    return mayBuzz(this.view, id);
   }
 
   answer(id: string, given: string[], t: number) {

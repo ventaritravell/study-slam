@@ -12,12 +12,15 @@ import type { CameraInput } from './input/camera';
 import { cameraProblem } from './input/cameraProblem';
 import { MouseInput } from './input/mouse';
 import { loadRecords, saveRecords } from './match/ghost';
-import { MatchScene, keyNumber } from './match/scene';
+import { MatchScene, PLAYER_COLOURS, alone, keyNumber, type Score } from './match/scene';
+import { RoomError, joinRoom, openRoom, tidyCode } from './net/peer';
+import { FriendRoom, HostRoom, tidyName, type Room, type RoomEvents } from './net/room';
 import { FLAGS, GEOGRAPHY } from './quiz/geography';
 import { prepare } from './quiz/prepare';
 import { loadFlags } from './stage/flags';
 import { fontReady } from './stage/label';
 import { SLOT, World, colourPads } from './stage/layout';
+import { Sound } from './sound';
 import { Stage } from './stage/stage';
 import { WarmUp, type WarmUpStep } from './warmUp';
 
@@ -37,6 +40,40 @@ $('#ui').innerHTML = `
     <div class="actions">
       <button class="button" id="camera" data-t="useCamera"></button>
       <button class="button quiet" id="mouse" data-t="useMouse"></button>
+      <button class="button quiet" id="friends" data-t="friends"></button>
+    </div>
+  </section>
+  <section class="welcome friends" hidden>
+    <h2 data-t="friends"></h2>
+    <p data-t="friendsHow"></p>
+    <p class="problem" role="alert" hidden></p>
+    <form id="naming">
+      <label for="name" data-t="yourName"></label>
+      <input id="name" maxlength="14" autocomplete="off" spellcheck="false" />
+      <button class="button" id="create" data-t="createRoom"></button>
+    </form>
+    <form id="joining">
+      <label for="code" data-t="roomCode"></label>
+      <input id="code" maxlength="9" autocomplete="off" spellcheck="false" />
+      <button class="button" id="join" data-t="joinRoom"></button>
+    </form>
+    <p class="safe" data-t="friendsSafe"></p>
+    <div class="actions"><button class="button quiet" id="back" data-t="back"></button></div>
+  </section>
+  <section class="welcome room" hidden>
+    <h2><span data-t="yourRoom"></span> <span class="code"></span></h2>
+    <button class="button" id="copy" data-t="copyLink"></button>
+    <p class="problem" role="alert" hidden></p>
+    <ul class="people"></ul>
+    <p class="waiting" aria-live="polite"></p>
+    <div class="actions choosing">
+      <button class="button" id="roomCamera" data-t="useCamera"></button>
+      <button class="button quiet" id="roomMouse" data-t="useMouse"></button>
+    </div>
+    <div class="actions">
+      <button class="button" id="startRoom" data-t="startRoom"></button>
+      <button class="button quiet" id="practise" data-t="practiseFirst"></button>
+      <button class="button quiet" id="leaveRoom" data-t="leaveRoom"></button>
     </div>
   </section>
   <section class="character" hidden>
@@ -60,7 +97,10 @@ $('#ui').innerHTML = `
     <button class="button quiet" id="leave" data-t="leaveMatch"></button>
     <button class="button quiet" id="test" data-t="startTest"></button>
     <div class="mine">
-      <button class="button quiet lang" data-t="language"></button>
+      <div class="always">
+        <button class="button quiet lang" data-t="language"></button>
+        <button class="button quiet" id="music"></button>
+      </div>
       <button class="button quiet" id="dress" data-t="changeCharacter"></button>
     </div>
   </div>
@@ -69,7 +109,7 @@ $('#ui').innerHTML = `
     <ul class="final"></ul>
     <h3></h3>
     <ol class="review" tabindex="0"></ol>
-    <div class="actions"><button class="button" id="rematch" data-t="rematch"></button><span data-t="rematchHow"></span></div>
+    <div class="actions"><button class="button" id="rematch" data-t="rematch"></button><button class="button quiet" id="toRoom" data-t="toRoom"></button><span class="again"></span></div>
   </div></section>
   <section class="result" id="tested" hidden><div>
     <h2></h2>
@@ -86,7 +126,7 @@ $('#ui').innerHTML = `
     </div>
   </div></section>`;
 
-type Screen = 'welcome' | 'character' | 'warmUp' | 'lobby' | 'match' | 'end' | 'handTest' | 'tested';
+type Screen = 'welcome' | 'friends' | 'room' | 'character' | 'warmUp' | 'lobby' | 'match' | 'end' | 'handTest' | 'tested';
 
 /** The hand test is a tool for checking a camera, not part of the game: open the page with ?handtest. */
 const offersTest = new URLSearchParams(location.search).has('handtest');
@@ -108,6 +148,14 @@ let nextBlock = 0;
 const nowhere = new World();
 nowhere.slots = [];
 const warm = new WarmUp();
+const sound = new Sound();
+let room: Room | null = null;
+let roomCode = '';
+/** Hangs up the line to the introduction service. */
+let hangUp = () => {};
+let connecting = false;
+/** The room closed while playing: the end screen says so. */
+let cutShort = false;
 const guide = new CameraGuide($('.picture'));
 
 /** Where practice blocks appear: spread over the left and the top, never on top of the ring. */
@@ -126,12 +174,16 @@ const panel = characterPanel(
 function translate() {
   document.documentElement.lang = lang;
   document.querySelectorAll<HTMLElement>('[data-t]').forEach((el) => (el.textContent = t(el.dataset.t as Key, lang)));
-  $('.problem').hidden = !problem;
-  if (problem) $('.problem').textContent = t(problem, lang);
-  if (starting) $('#camera').textContent = t('loading', lang);
+  document.querySelectorAll<HTMLElement>('.problem').forEach((el) => {
+    el.hidden = !problem;
+    el.textContent = problem && t(problem, lang);
+  });
+  if (starting) $('#camera').textContent = $('#roomCamera').textContent = t('loading', lang);
   if (scene) scene.lang = lang;
   panel.setLang(lang);
-  if (screen === 'end') showEnd();
+  $('#music').textContent = t(sound.on ? 'musicOn' : 'musicOff', lang);
+  if (screen === 'end' && scene) showEnd();
+  showRoom();
 }
 translate();
 go('welcome');
@@ -157,6 +209,14 @@ $('.lang').onclick = () => {
   dropFocus();
 };
 
+$('#music').onclick = () => {
+  sound.toggle();
+  translate();
+  dropFocus();
+};
+// Browsers allow sound only after the first click or key.
+for (const kind of ['pointerdown', 'keydown']) addEventListener(kind, () => sound.wake(), { once: true });
+
 /** Otherwise keys would keep pressing whichever button was clicked last. */
 function dropFocus() {
   (document.activeElement as HTMLElement | null)?.blur();
@@ -166,15 +226,19 @@ function go(to: Screen) {
   screen = to;
   const on = (selector: string, ...screens: Screen[]) => ($(selector).hidden = !screens.includes(to));
   on('.welcome', 'welcome');
+  on('.friends', 'friends');
+  on('.room', 'room');
   on('.character', 'character');
   on('#dress', 'welcome'); // never during the game
   on('.prompt', 'warmUp', 'lobby', 'match', 'handTest');
   on('.scores', 'match');
   // A panel that is open carries the language button along with its own buttons.
   const panels: Partial<Record<Screen, string>> = { character: '.character .actions', end: '#end .actions', tested: '#tested .actions' };
-  if (panels[to]) $(panels[to]).append($('.lang'));
-  else $('.mine').prepend($('.lang'));
+  if (panels[to]) $(panels[to]).append($('.always'));
+  else $('.mine').prepend($('.always'));
   on('#skip', 'warmUp');
+  $('#skip').dataset.t = room ? 'toRoom' : 'skipWarmUp';
+  $('#skip').textContent = t(room ? 'toRoom' : 'skipWarmUp', lang);
   on('#leave', 'match', 'handTest');
   on('#end', 'end');
   on('#tested', 'tested');
@@ -182,7 +246,10 @@ function go(to: Screen) {
   $('#switch').dataset.t = camera ? 'useMouse' : 'useCamera';
   $('#switch').textContent = t(camera ? 'useMouse' : 'useCamera', lang);
   $('#test').hidden = !offersTest || (to !== 'warmUp' && to !== 'lobby');
-  $('.corner').hidden = !camera || to === 'welcome';
+  $('.corner').hidden = !camera || ['welcome', 'friends', 'room'].includes(to);
+  sound.quiet(to === 'match');
+  room?.setReady(canPlay() && ['room', 'match', 'end'].includes(to));
+  showRoom();
   dropFocus();
 }
 
@@ -204,6 +271,7 @@ function begin() {
   problem = null;
   translate();
   if (scene) go('match');
+  else if (room) goToRoom();
   else warmUp();
 }
 
@@ -225,15 +293,20 @@ function practise() {
 }
 
 function startMatch() {
+  if (room) return startTogether();
   clearStage();
-  scene = new MatchScene(world, prepare(GEOGRAPHY, QUESTIONS), loadRecords(PACK));
+  cutShort = false;
+  scene = new MatchScene(world, alone(prepare(GEOGRAPHY, QUESTIONS), loadRecords(PACK)));
   scene.lang = lang;
   scene.start(clock());
   go('match');
 }
 
+/** With friends, whoever opened the room starts the next match. */
+const mayRematch = () => !together() || (room?.host ?? false);
+
 function finish(now: number) {
-  saveRecords(PACK, scene!.match.records('me'));
+  if (!together()) saveRecords(PACK, scene!.match.records(scene!.me));
   endedAt = now;
   go('end');
   showEnd();
@@ -241,10 +314,221 @@ function finish(now: number) {
 
 $('#skip').onclick = () => {
   warm.skip();
-  startMatch();
+  if (room) goToRoom();
+  else startMatch();
 };
 $('#rematch').onclick = startMatch;
-$('#leave').onclick = $('#practice').onclick = warmUp;
+$('#practice').onclick = warmUp;
+$('#leave').onclick = () => (together() ? leaveRoom() : warmUp());
+
+/** Whether the match on the stage is one with friends. */
+const together = () => scene !== null && !scene.match.players.some((p) => p.ghost);
+const canPlay = () => camera !== null || mouse !== null;
+
+/** Tells kinds of trouble apart for the player, on the page where they can do something about it. */
+function trouble(why: Key, to: Screen = 'friends') {
+  problem = why;
+  go(to);
+  translate();
+}
+
+const roomEvents: RoomEvents = {
+  changed: () => {
+    if (scene && together() && room) {
+      const here = room.members.filter((m) => m.here).map((m) => m.id);
+      scene.away = new Set(scene.match.players.map((p) => p.id).filter((id) => !here.includes(id)));
+    }
+    showRoom();
+    if (screen === 'end') showEnd();
+  },
+  started: (match, me) => {
+    clearStage();
+    cutShort = false;
+    scene = new MatchScene(world, { match, me });
+    scene.lang = lang;
+    scene.start(clock());
+    go(canPlay() ? 'match' : 'room');
+  },
+  lost: (why) => {
+    hangUp();
+    room = null;
+    if (scene && together() && screen === 'match') cutShort = true; // the match ends itself, with the scores as they are
+    else if (screen === 'end') {
+      cutShort = true;
+      showEnd();
+    } else {
+      scene = null;
+      trouble(why);
+    }
+  },
+};
+
+/** Remembers this player in this tab, so they get their score back if the connection drops. */
+function token() {
+  try {
+    const kept = sessionStorage.getItem('study-slam:player') ?? crypto.randomUUID();
+    sessionStorage.setItem('study-slam:player', kept);
+    return kept;
+  } catch {
+    return '';
+  }
+}
+
+async function enter(connect: (name: string) => Promise<void>) {
+  const name = tidyName($<HTMLInputElement>('#name').value);
+  if (connecting) return;
+  if (!name) {
+    trouble('needName');
+    return $('#name').focus();
+  }
+  try {
+    localStorage.setItem('study-slam:name', name);
+  } catch {
+    // Private windows may refuse to save. The name is asked again next time.
+  }
+  connecting = true;
+  problem = null;
+  translate();
+  try {
+    await connect(name);
+    scene = null;
+    goToRoom();
+  } catch (error) {
+    trouble(error instanceof RoomError ? error.why : 'noConnection');
+  } finally {
+    connecting = false;
+    translate();
+  }
+}
+
+$('#naming').onsubmit = (e) => {
+  e.preventDefault();
+  if ($('#create').hidden) return $('#join').click(); // came with an invite: Enter joins
+  void enter(async (name) => {
+    const mine = new HostRoom(name, roomEvents, clock);
+    const opened = await openRoom((link) => mine.accept(link));
+    roomCode = opened.code;
+    hangUp = opened.close;
+    room = mine;
+  });
+};
+$('#joining').onsubmit = (e) => {
+  e.preventDefault();
+  const code = tidyCode($<HTMLInputElement>('#code').value);
+  void enter(async (name) => {
+    if (!code) throw new RoomError('noRoom');
+    const line = await joinRoom(code);
+    roomCode = code;
+    hangUp = line.close;
+    room = new FriendRoom(name, token(), line.link, roomEvents, clock);
+  });
+};
+
+function goToRoom() {
+  clearStage();
+  world.pads = [];
+  go('room');
+}
+
+function leaveRoom() {
+  room?.leave();
+  hangUp();
+  room = null;
+  problem = null;
+  go('friends'); // first, because the end screen has nothing to show any more
+  scene = null;
+  translate();
+}
+
+function startTogether() {
+  if (!(room instanceof HostRoom)) return;
+  if (room.canStart) room.start(prepare(GEOGRAPHY, QUESTIONS));
+  else goToRoom();
+}
+
+$('#friends').onclick = () => {
+  $('#create').hidden = false;
+  go('friends');
+};
+$('#back').onclick = () => {
+  problem = null;
+  translate();
+  go('welcome');
+};
+$('#leaveRoom').onclick = leaveRoom;
+$('#startRoom').onclick = startTogether;
+$('#toRoom').onclick = () => {
+  scene = null;
+  if (room) goToRoom();
+  else leaveRoom();
+};
+$('#practise').onclick = warmUp;
+$('#roomCamera').onclick = () => $('#camera').click();
+$('#roomMouse').onclick = () => $('#mouse').click();
+$('#copy').onclick = async () => {
+  const link = `${location.origin}${location.pathname}#${roomCode}`;
+  try {
+    await navigator.clipboard.writeText(link);
+    $('#copy').textContent = t('copied', lang);
+  } catch {
+    $('.waiting').textContent = link; // to copy by hand
+  }
+};
+
+function showRoom() {
+  const busy = (selector: string, key: Key) => {
+    $<HTMLButtonElement>(selector).disabled = connecting;
+    $(selector).textContent = t(connecting ? 'connecting' : key, lang);
+  };
+  busy('#create', 'createRoom');
+  busy('#join', 'joinRoom');
+  if (!room) return;
+  $('.room .code').textContent = roomCode;
+  $('.people').replaceChildren(
+    ...room.members.map(({ id, name, ready }) => {
+      const item = document.createElement('li');
+      const [who, how] = [document.createElement('span'), document.createElement('span')];
+      item.style.setProperty('--player', colourOf(id));
+      who.textContent = id === room!.me ? `${name} (${t('you', lang)})` : name;
+      how.textContent = t(ready ? 'roomReady' : 'roomChoosing', lang);
+      item.append(who, how);
+      return item;
+    }),
+  );
+  $('.choosing').hidden = canPlay();
+  $('#practise').hidden = !canPlay();
+  $('#startRoom').hidden = !room.host || !canPlay();
+  $<HTMLButtonElement>('#startRoom').disabled = !room.canStart;
+  $('.waiting').textContent =
+    !canPlay() ? t('chooseInput', lang)
+    : room.members.length < 2 ? t('waitFriends', lang)
+    : !room.members.every((m) => m.ready) ? t('waitReady', lang)
+    : room.host ? ''
+    : t('waitHost', lang).replace('{name}', () => room!.members[0].name);
+}
+
+/** In the room, players have the colour they will have in the match. */
+const colourOf = (id: string) => PLAYER_COLOURS[room!.members.findIndex((m) => m.id === id) % PLAYER_COLOURS.length];
+
+// Friends wait for news even while this page is hidden or a camera is starting.
+setInterval(() => room?.tick(), 40);
+addEventListener('pagehide', () => room?.leave());
+
+try {
+  $<HTMLInputElement>('#name').value = localStorage.getItem('study-slam:name') ?? '';
+} catch {
+  // Nothing was saved.
+}
+/** An invite link carries the code after a #, which browsers never send to a server. */
+function invited() {
+  const code = tidyCode(location.hash);
+  if (!code || room || scene) return;
+  $<HTMLInputElement>('#code').value = code;
+  $('#create').hidden = true;
+  go('friends');
+}
+invited();
+addEventListener('hashchange', invited);
 
 $('#switch').onclick = () => {
   if (camera) return $('#mouse').click();
@@ -296,6 +580,12 @@ function backToWelcome(why: Key) {
   camera = null;
   test = null;
   if (screen === 'end') scene = null;
+  if (room && !scene) {
+    problem = why;
+    goToRoom();
+    translate();
+    return;
+  }
   hands = hands.map((hand) => ({ ...hand, visible: false, grabbing: false, slam: null, sign: null }));
   hands.forEach((hand, i) => world.update(hand, i));
   problem = why;
@@ -311,7 +601,7 @@ const clock = () => Math.max(latest, performance.now() - 200);
 function apply(states: HandState[], now: number) {
   latest = now;
   hands = states;
-  if (screen === 'welcome' || screen === 'character') return;
+  if (['welcome', 'friends', 'room', 'character'].includes(screen)) return;
   const events = states.flatMap((state, i) => {
     const mine = world.update(state, i, now);
     stage.react(mine, state.slam !== null, performance.now(), i);
@@ -322,6 +612,8 @@ function apply(states: HandState[], now: number) {
   events.push(...landed);
   const pressed = events.some((e) => e.type === 'press');
   const sign = clearestSign(states);
+  if (pressed && (stage.buzzerUp || screen === 'warmUp' || screen === 'lobby')) sound.hit('red');
+  if (events.some((e) => e.type === 'choose') || world.pads.some((pad) => pad.number === keyNumber(sign))) sound.hit('colour');
 
   if (screen === 'warmUp' || screen === 'lobby') {
     const key = world.pads.find((pad) => pad.number === keyNumber(sign));
@@ -333,13 +625,16 @@ function apply(states: HandState[], now: number) {
     warm.see(events, sign?.name === 'thumbsUp' && sign.ms >= THUMB_MS);
     if (warm.step !== step && warm.step !== 'slam') practise(); // the red button is already there
   } else if (screen === 'lobby') {
-    if (pressed) startMatch();
+    if (pressed) {
+      if (room) goToRoom();
+      else startMatch();
+    }
   } else if (screen === 'match') {
     scene!.update({ sign }, events, now);
     if (scene!.match.view.phase === 'end') finish(now);
   } else if (screen === 'end') {
     const thumb = sign?.name === 'thumbsUp' && sign.ms >= THUMB_MS && (sign.ms === Infinity || now - sign.ms > endedAt);
-    if ((pressed || thumb) && now - endedAt > REMATCH_AFTER_MS) startMatch();
+    if ((pressed || thumb) && now - endedAt > REMATCH_AFTER_MS && mayRematch()) startMatch();
   }
   test?.update(now, events, states.some((s) => s.slam), states.some((s) => s.visible));
 }
@@ -379,26 +674,41 @@ function showMatch(now: MatchScene) {
   scoreList($('.scores'), hud.scores);
 }
 
-function scoreList(list: HTMLElement, scores: { name: string; points: number; active?: boolean }[]) {
+function scoreList(list: HTMLElement, scores: Score[]) {
+  while (list.children.length > scores.length) list.lastElementChild!.remove();
   while (list.children.length < scores.length) {
     const item = document.createElement('li');
     item.append(document.createElement('span'), document.createElement('b'));
     list.append(item);
   }
-  scores.forEach(({ name, points, active }, i) => {
-    const item = list.children[i];
-    write(item.children[0] as HTMLElement, name);
+  scores.forEach(({ name, points, active, colour, away }, i) => {
+    const item = list.children[i] as HTMLElement;
+    item.style.setProperty('--player', colour);
+    item.classList.toggle('away', away);
+    write(item.children[0] as HTMLElement, away ? `${name} (${t('away', lang)})` : name);
     write(item.children[1] as HTMLElement, String(points));
-    item.classList.toggle('active', active === true);
+    item.classList.toggle('active', active);
   });
 }
 
 function showEnd() {
   const { scores } = scene!.hud(lang);
-  const [me, ghost] = scores.map((s) => s.points);
-  write($('#end h2'), t(me > ghost ? 'won' : me < ghost ? 'lost' : 'draw', lang));
-  scoreList($('#end .final'), scores.map(({ name, points }, i) => ({ name, points, active: points === Math.max(me, ghost) && scores[1 - i].points < points })));
-  const missed = scene!.match.missed('me');
+  const best = Math.max(...scores.map((s) => s.points));
+  const winners = scores.filter((s) => s.points === best);
+  const mine = scores[scene!.match.players.findIndex((p) => p.id === scene!.me)];
+  const how = winners.length > 1 ? 'draw' : winners[0] === mine ? 'won' : 'lost';
+  const [before, after = ''] = t(together() ? `${how}Friends` : how, lang).split('{name}');
+  const name = document.createElement('span');
+  name.textContent = winners[0].name;
+  name.style.color = winners[0].colour;
+  $('#end h2').replaceChildren(before, ...(how === 'lost' && together() ? [name] : []), after);
+  scoreList($('#end .final'), scores.map((s) => ({ ...s, active: how !== 'draw' && s === winners[0] })));
+  $('#end h3').hidden = cutShort && !scene!.match.missed(scene!.me).length;
+  $('#rematch').hidden = !mayRematch();
+  $('#toRoom').hidden = !together();
+  $('#toRoom').textContent = t(room ? 'toRoom' : 'back', lang);
+  write($('#end .again'), mayRematch() ? t('rematchHow', lang) : cutShort || !room ? t('hostGone', lang) : t('waitHost', lang).replace('{name}', () => room!.members[0]?.name ?? ''));
+  const missed = scene!.match.missed(scene!.me);
   write($('#end h3'), t(missed.length ? 'toReview' : 'allRight', lang));
   $('#end .review').hidden = !missed.length;
   $('#end .review').replaceChildren(
@@ -465,6 +775,7 @@ function draw() {
     write($('.corner .hint'), hint);
     $('.corner .hint').hidden = !hint;
   }
+  sound.hush(screen === 'match' && scene!.match.view.phase === 'teach');
   stage.buzzerUp = screen === 'match' ? scene!.buzzerUp : screen !== 'character';
   stage.show = screen === 'character' ? 'dressing' : stage.buzzerUp && !world.pads.length ? 'normal' : 'small';
   stage.buzzerLit =
@@ -474,7 +785,7 @@ function draw() {
   if (screen === 'warmUp') showWarmUp();
   if (screen === 'lobby') {
     const again = Object.keys(loadRecords(PACK)).length > 0;
-    say({ title: t('begin', lang), detail: t(again ? 'ghostYou' : 'beginHow', lang) });
+    say({ title: t(room ? 'readyNow' : 'begin', lang), detail: room ? '' : t(again ? 'ghostYou' : 'beginHow', lang) });
   }
   // While practising, the picture is big and the stage is empty: everything happens on the picture.
   const big = camera !== null && (screen === 'warmUp' || screen === 'lobby');

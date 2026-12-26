@@ -9,6 +9,8 @@ export type BoardView = {
   kicker: string; title: string; detail: string; mood: 'ask' | 'good' | 'bad' | 'plain'; time: number | null; tiles: Tile[];
   /** A flag to ask about, shown beside the question. */
   flag?: string;
+  /** Someone named in the title, to paint in their own colour. */
+  star?: { name: string; colour: string };
 };
 
 const WIDE = 11.4;
@@ -72,7 +74,7 @@ export class Board {
     this.texture.needsUpdate = true;
   }
 
-  private paint({ kicker, title, detail, mood, tiles, flag }: BoardView) {
+  private paint({ kicker, title, detail, mood, tiles, flag, star }: BoardView) {
     const c = this.canvas.getContext('2d')!;
     c.fillStyle = '#071d36';
     c.fillRect(0, 0, PX, PY);
@@ -83,9 +85,21 @@ export class Board {
     const [middle, room] = shown ? [(PX + 416) / 2, PX - 416 - 80] : [PX / 2, PX - 80];
     fit(c, kicker, 40, 700, TEXT, room);
     c.fillText(kicker, middle, 48);
-    c.fillStyle = mood === 'good' ? '#ebd989' : mood === 'bad' ? '#bcd3e6' : PAPER;
-    const lines = wrap(c, title, room - 40, 2, 82);
-    lines.rows.forEach((row, i) => c.fillText(row, middle, 184 + (i - (lines.rows.length - 1) / 2) * lines.size * 1.12));
+    // A bright name stands out only if the words around it do not shine too.
+    c.fillStyle = star ? PAPER : mood === 'good' ? '#ebd989' : mood === 'bad' ? '#bcd3e6' : PAPER;
+    const lines = wrap(c, star ? title.replace(star.name, whole(star.name)) : title, room - 40, 2, 82);
+    lines.rows.forEach((row, i) => {
+      const y = 184 + (i - (lines.rows.length - 1) / 2) * lines.size * 1.12;
+      c.fillText(row, middle, y);
+      const at = star ? row.indexOf(whole(star.name)) : -1;
+      if (at < 0) return;
+      const from = middle - c.measureText(row).width / 2 + c.measureText(row.slice(0, at)).width;
+      c.save();
+      c.textAlign = 'left';
+      c.fillStyle = star!.colour;
+      c.fillText(whole(star!.name), from, y);
+      c.restore();
+    });
     c.fillStyle = PAPER;
     fit(c, detail, 46, 650, TEXT, room);
     c.fillText(detail, middle, 334);
@@ -118,6 +132,9 @@ export class Board {
     c.restore();
   }
 }
+
+/** A name that is never broken over two lines. */
+const whole = (name: string) => name.replaceAll(' ', '\u00a0');
 
 function fit(c: CanvasRenderingContext2D, text: string, size: number, weight: number, family: string, room: number) {
   do c.font = `${weight} ${size}px ${family}`;

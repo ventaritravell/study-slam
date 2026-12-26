@@ -39,7 +39,9 @@ export class MouseInput {
     on('pointercancel', () => (this.grabbing = false));
     on<KeyboardEvent>('keydown', (e) => {
       const sign = SIGN_KEYS[e.code];
-      const onButton = (e.target as Element | null)?.tagName === 'BUTTON';
+      const on = (e.target as Element | null)?.tagName;
+      if (on === 'INPUT') return; // someone is typing
+      const onButton = on === 'BUTTON';
       if (e.code !== 'Space' && !sign) return;
       if (sign === 'thumbsUp' && onButton) return; // Enter still works buttons for people who use the keyboard
       e.preventDefault(); // Space would also press a focused button

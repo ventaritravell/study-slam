@@ -5,7 +5,7 @@ import type { BoardView, Tile } from '../stage/board';
 import { colourPads } from '../stage/layout';
 import type { StageEvent, World } from '../stage/layout';
 import { Ghost } from './ghost';
-import { Match, type Records } from './match';
+import { Match, type Game, type Player, type Records } from './match';
 
 const ME = 'me';
 const GHOST = 'ghost';
@@ -13,15 +13,30 @@ const THUMB_HOLD_MS = 500;
 const SORT_SETTLE_MS = 1000;
 const FINGERS: Partial<Record<SignName, number>> = { one: 1, two: 2, three: 3, four: 4 };
 
-export type Hud = BoardView & { scores: { name: string; points: number; active: boolean }[] };
+/** Each player's own colour, in the order they joined. */
+export const PLAYER_COLOURS = ['#ffd23f', '#4fe0d8', '#ff9166', '#c9a2ff'];
+
+export type Score = { name: string; points: number; active: boolean; colour: string; away: boolean };
+export type Hud = BoardView & { scores: Score[] };
+/** Who is playing here, and in which match. The ghost is there only when playing alone. */
+export type Table = { match: Game; me: string; ghost?: Ghost };
+
+export const alone = (rounds: Round[], records: Records): Table & { match: Match } => ({
+  match: new Match([{ id: ME, name: ME }, { id: GHOST, name: GHOST, ghost: true }], rounds, 200),
+  me: ME,
+  ghost: new Ghost(GHOST, records),
+});
 
 /** Puts a match on the stage: which blocks are out, what a hand does to them, and what the page says. */
 export class MatchScene {
-  readonly match: Match;
+  readonly match: Game;
+  readonly me: string;
+  /** Friends whose connection dropped. */
+  away = new Set<string>();
   buzzerUp = true;
   buzzerLit = false;
   lang: Lang = 'en';
-  private ghost: Ghost;
+  private ghost?: Ghost;
   private shown = '';
   private now = 0;
   private last = 0;
@@ -31,21 +46,22 @@ export class MatchScene {
   private padsFor = '';
   private chosen = 0;
 
-  constructor(private world: World, rounds: Round[], ghostRecords: Records) {
-    this.match = new Match([{ id: ME, name: ME }, { id: GHOST, name: GHOST, ghost: true }], rounds, 200);
-    this.ghost = new Ghost(GHOST, ghostRecords);
+  constructor(private world: World, { match, me, ghost }: Table) {
+    this.match = match;
+    this.me = me;
+    this.ghost = ghost;
   }
 
   start(t: number) {
     this.last = this.now = t;
-    this.match.start(t);
+    if (this.ghost) (this.match as Match).start(t); // with friends, the room starts it for everyone
     this.arrange();
   }
 
   /** `sign` is the sign the player is making with a hand that holds nothing. */
   update({ sign }: Pick<HandState, 'sign'>, events: StageEvent[], t: number) {
-    // A hidden page stops sending pictures. The match waits for the player to come back.
-    if (t - this.last > 500) this.paused += t - this.last;
+    // A hidden page stops sending pictures. Alone, the match waits for the player to come back. Friends do not wait.
+    if (this.ghost && t - this.last > 500) this.paused += t - this.last;
     this.last = t;
     this.now = t - this.paused;
     const { match, now } = this;
@@ -55,25 +71,25 @@ export class MatchScene {
       if (e.type === 'choose' && this.myTurn) this.choose(Number(e.id));
     }
     if (this.myTurn) this.keys(sign);
-    else if (sign?.name === 'thumbsUp' && this.heldHere(sign.ms) && sign.ms >= THUMB_HOLD_MS) match.skip(ME, now);
+    else if (sign?.name === 'thumbsUp' && this.heldHere(sign.ms) && sign.ms >= THUMB_HOLD_MS) match.skip(this.me, now);
     if (this.myTurn && match.view.task!.kind === 'sort') this.checkOrder();
 
     if (this.myTurn && match.view.task!.kind === 'pick' && now >= match.view.endsAt) this.send(); // what is lit when time runs out counts
 
-    this.ghost.update(match, now);
+    if (this.ghost) this.ghost.update(match as Match, now);
     match.tick(now);
     this.arrange();
   }
 
   private get myTurn() {
-    return this.match.view.askedTo === ME;
+    return this.match.view.askedTo === this.me;
   }
 
   private press(t: number, pressedAt = t) {
     const v = this.match.view;
     if (this.myTurn && v.task!.kind === 'pick') return this.send();
-    if (v.phase === 'read' || this.match.mayBuzz(ME)) this.match.buzz(ME, pressedAt < v.openedAt ? pressedAt : t, this.now);
-    else this.match.skip(ME, this.now);
+    if (v.phase === 'read' || this.match.mayBuzz(this.me)) this.match.buzz(this.me, pressedAt < v.openedAt ? pressedAt : t, this.now);
+    else this.match.skip(this.me, this.now);
   }
 
   /** Whether a sign was started after this moment of the match began. */
@@ -95,7 +111,7 @@ export class MatchScene {
 
   private send() {
     const option = this.match.view.task!.options[this.chosen - 1];
-    if (option) this.match.answer(ME, [option.id], this.now);
+    if (option) this.match.answer(this.me, [option.id], this.now);
   }
 
   /** Accepts a full row once it has been left alone for a moment, or when time is up. */
@@ -108,7 +124,7 @@ export class MatchScene {
       this.fullSince = row.includes(null) || holding ? Infinity : this.now;
       if (this.fullSince === Infinity) return;
     }
-    if (this.now - this.fullSince >= SORT_SETTLE_MS || this.now >= this.match.view.endsAt) this.match.answer(ME, row.map((id) => optionOf(id!)), this.now);
+    if (this.now - this.fullSince >= SORT_SETTLE_MS || this.now >= this.match.view.endsAt) this.match.answer(this.me, row.map((id) => optionOf(id!)), this.now);
   }
 
   /** Puts out the right blocks and frames for this moment. */
@@ -138,7 +154,7 @@ export class MatchScene {
       world.pads = colourPads(v.task!.options.length);
     }
     for (const pad of world.pads) pad.chosen = pad.number === this.chosen;
-    this.buzzerLit = match.mayBuzz(ME) || (picking && this.chosen > 0);
+    this.buzzerLit = match.mayBuzz(this.me) || (picking && this.chosen > 0);
 
     const over = v.phase === 'reveal' || v.phase === 'checked';
     for (const [id, block] of world.blocks) {
@@ -168,7 +184,7 @@ export class MatchScene {
   private tiles(lang: Lang): Tile[] {
     const { phase, task, given } = this.match.view;
     if (task?.kind !== 'pick' || phase === 'read') return [];
-    const over = phase === 'reveal' || phase === 'checked';
+    const over = phase === 'reveal' || phase === 'teach' || phase === 'checked';
     return task.options.map(({ id, label }, i) => ({
       label: label[lang], flag: label.flag, number: i + 1,
       tone: over && task.right.includes(id) ? 'right' : phase !== 'followup' && given.includes(id) ? 'wrong' : over ? 'dim' : this.myTurn && i + 1 === this.chosen ? 'chosen' : 'plain',
@@ -180,7 +196,8 @@ export class MatchScene {
     const { match, now } = this;
     const v = match.view;
     const say1 = (key: Key) => say(key, lang);
-    const timed = ['buzz', 'steal', 'answer', 'followup'].includes(v.phase);
+    const about = (key: Key, id: string | null) => say(key, lang).replace('{name}', () => match.players.find((p) => p.id === id)?.name ?? '');
+    const timed = ['buzz', 'steal', 'answer', 'followup', 'teach'].includes(v.phase);
     const hud: Hud = {
       kicker: `${v.index + 1} / ${match.rounds.length}`,
       title: v.task?.text[lang] ?? '',
@@ -190,31 +207,53 @@ export class MatchScene {
       tiles: this.tiles(lang),
       flag: v.task?.flag,
       scores: match.players.map((p) => ({
-        name: say1(p.id === ME ? 'you' : 'ghost'), points: v.scores[p.id], active: v.askedTo === p.id,
+        name: this.nameOf(p, lang), points: v.scores[p.id], active: v.askedTo === p.id, colour: this.colourOf(p.id), away: this.away.has(p.id),
       })),
     };
     const how = say1(v.task?.kind === 'sort' ? 'sortHow' : this.chosen ? (keys ? 'sendKeys' : 'sendHow') : keys ? 'pickKeys' : 'pickHow');
     if (v.phase === 'read') hud.detail = say1('getReady');
     if (v.phase === 'buzz') hud.detail = say1('slamWhenYouKnow');
-    if (v.phase === 'steal') hud.detail = say1(match.mayBuzz(ME) ? 'ghostMissed' : 'youMissed');
-    if (v.phase === 'answer') hud.detail = this.myTurn ? how : say1('ghostFirst');
+    if (v.phase === 'steal') hud.detail = match.mayBuzz(this.me) ? (this.ghost ? say1('ghostMissed') : about('nameMissed', v.by)) : say1(this.ghost ? 'youMissed' : 'youMissedFriends');
+    if (v.phase === 'answer') hud.detail = this.myTurn ? how : this.ghost ? say1('ghostFirst') : about('nameFirst', v.askedTo);
     if (v.phase === 'followup') {
-      hud.kicker = say1('secondChance');
-      hud.detail = how;
+      hud.kicker = this.myTurn ? say1('secondChance') : '';
+      hud.detail = this.myTurn ? how : about('secondChanceOf', v.askedTo);
+    }
+    if (v.phase === 'teach') {
+      hud.kicker = hud.title;
+      const teaching = v.teacher === this.me;
+      const other = match.players.find((p) => p.id === (teaching ? v.learner : v.teacher))!;
+      this.headline(hud, say1(teaching ? 'teachThem' : 'teachesYou'), other, lang);
+      hud.detail = teaching || v.learner === this.me ? say1('teachHow') : match.round.why[lang];
     }
     if (v.phase === 'reveal' || v.phase === 'checked') {
-      const mine = v.by === ME;
+      const mine = v.by === this.me;
       hud.mood = v.outcome === 'right' && mine ? 'good' : v.outcome === 'right' ? 'plain' : 'bad';
       hud.kicker = hud.title;
       hud.title =
         v.outcome === 'nobody' ? say1('nobody')
         : v.outcome === 'wrong' ? say1(v.phase === 'checked' ? 'nearly' : 'thisIsIt')
-        : mine ? `${say1('rightAnswer')} +${v.points}`
-        : say1('ghostRight');
+        : '';
+      if (v.outcome === 'right') this.headline(hud, `${say1(mine ? 'youRight' : 'nameRight')} +${v.points}`, match.players.find((p) => p.id === v.by)!, lang);
       if (v.phase === 'reveal') hud.detail = match.round.why[lang]; // it explains the question, not the follow-up
     }
-    if (v.early === ME) hud.detail = say1('tooEarly');
+    if (v.early === this.me) hud.detail = say1('tooEarly');
     return hud;
+  }
+
+  /** A title about one player, with their name in their own colour. */
+  private headline(hud: Hud, text: string, player: Player, lang: Lang) {
+    const name = player.ghost ? say('theGhost', lang) : this.nameOf(player, lang);
+    hud.title = text.replace('{name}', () => name);
+    hud.star = { name, colour: this.colourOf(player.id) };
+  }
+
+  private nameOf(player: Player, lang: Lang) {
+    return player.id === this.me ? say('you', lang) : player.ghost ? say('ghost', lang) : player.name;
+  }
+
+  private colourOf(id: string) {
+    return PLAYER_COLOURS[this.match.players.findIndex((p) => p.id === id) % PLAYER_COLOURS.length];
   }
 }
 
