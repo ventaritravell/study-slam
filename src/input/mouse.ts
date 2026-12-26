@@ -20,7 +20,8 @@ export class MouseInput {
   private x = 0.5;
   private y = 0.4;
   private grabbing = false;
-  private slam: Slam | null = null;
+  /** Not handed over yet. More than one when the picture was stuck for a moment. */
+  private slams: Slam[] = [];
   private sign: SignName | null = null;
   private shown: { name: SignName; until: number } | null = null;
   private listeners = new AbortController();
@@ -64,13 +65,14 @@ export class MouseInput {
 
   private hit(x: number) {
     const now = performance.now();
-    this.slam = { t: now + KEY_DELAY_MS, x, pressedAt: now };
+    this.slams.push({ t: now + KEY_DELAY_MS, x, pressedAt: now });
   }
 
   /** The current state. A slam or sign is handed over once. */
   state(): HandState {
-    const { x, y, grabbing, slam, sign } = this;
-    this.slam = this.sign = null;
+    const { x, y, grabbing, sign } = this;
+    const slam = this.slams.shift() ?? null;
+    this.sign = null;
     const curl = grabbing ? 1 : 0;
     const show = !grabbing && this.shown && performance.now() < this.shown.until ? this.shown.name : null;
     return {

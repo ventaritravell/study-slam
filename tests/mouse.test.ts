@@ -110,3 +110,8 @@ it('a click on an answer on the big screen chooses it, like its number key', () 
   press(20);
   expect(over.state().sign).toBeNull();
 });
+it('clicks made while the picture was stuck all count, in order', () => {
+  click(12, 82);
+  click(50, 82);
+  expect([mouse.state().slam?.x, mouse.state().slam?.x, mouse.state().slam]).toEqual([0.12, 0.5, null]);
+});
