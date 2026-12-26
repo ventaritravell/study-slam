@@ -15,7 +15,7 @@ Open http://localhost:5190 in Chrome or Edge.
 
 ## Play
 
-Choose your character, warm up, then play eight maths questions against a ghost: your own earlier times, or a made-up
+Turn on the camera, warm up, then play eight maths questions against a ghost: your own earlier times, or a made-up
 player the first time.
 
 | | Camera | Mouse and keys |
@@ -25,7 +25,7 @@ player the first time.
 | Go on | Thumbs up | Enter |
 | Pick clothes and objects | Hold your hand over a button | Click |
 
-The game is in English and Spanish.
+The game is in English and Spanish. "Change character" lets you pick a hand, a glove, clothes and an object.
 
 `npm test` runs the tests, `npm run check` checks the types, `npm run build` makes the site.
 

@@ -55,11 +55,13 @@ $('#ui').innerHTML = `
   <aside class="corner" hidden><span class="hint"></span></aside>
   <div class="next">
     <button class="button quiet" id="switch" data-t="useMouse"></button>
-    <button class="button quiet" id="dress" data-t="changeCharacter"></button>
-    <button class="button quiet lang" data-t="language"></button>
     <button class="button quiet" id="skip" data-t="skipWarmUp"></button>
     <button class="button quiet" id="leave" data-t="leaveMatch"></button>
     <button class="button quiet" id="test" data-t="startTest"></button>
+    <div class="mine">
+      <button class="button quiet lang" data-t="language"></button>
+      <button class="button quiet" id="dress" data-t="changeCharacter"></button>
+    </div>
   </div>
   <section class="result" id="end" hidden><div>
     <h2></h2>
@@ -101,7 +103,11 @@ let endedAt = 0;
 let test: GoNoGo | null = null;
 let testBlockRound = -1;
 let nextBlock = 0;
-let dressed = false;
+/** Where to go back to after choosing a character. */
+let dressedFrom: Screen = 'welcome';
+/** Hands have nothing to grab while choosing a character; a match that was interrupted keeps its blocks. */
+const nowhere = new World();
+nowhere.slots = [];
 const dwell = new Dwell<HTMLElement>();
 const learned = { point: 0, grab: false, slam: false, sign: false };
 
@@ -116,8 +122,8 @@ const panel = characterPanel(
     saveCharacter(look);
   },
   () => {
-    dressed = true;
-    begin();
+    if (dressedFrom === 'welcome') go('welcome');
+    else warmUp();
   },
 );
 
@@ -129,7 +135,7 @@ function translate() {
   if (starting) $('#camera').textContent = t('loading', lang);
   if (scene) scene.lang = lang;
   panel.setLang(lang);
-  write($('.character .how'), t(mouse && !camera ? 'characterMouse' : 'characterHow', lang));
+  write($('.character .how'), t(camera ? 'characterHow' : 'characterMouse', lang));
   if (screen === 'end') showEnd();
 }
 translate();
@@ -165,13 +171,13 @@ function go(to: Screen) {
   const on = (selector: string, ...screens: Screen[]) => ($(selector).hidden = !screens.includes(to));
   on('.welcome', 'welcome');
   on('.character', 'character');
-  on('#dress', 'lobby');
+  on('#dress', 'welcome', 'warmUp', 'lobby');
   on('.prompt', 'warmUp', 'lobby', 'match', 'handTest');
   on('.scores', 'match');
   // A panel that is open carries the language button along with its own buttons.
   const panels: Partial<Record<Screen, string>> = { character: '.character .actions', end: '#end .actions', tested: '#tested .actions' };
   if (panels[to]) $(panels[to]).append($('.lang'));
-  else $('#dress').after($('.lang'));
+  else $('.mine').prepend($('.lang'));
   on('#skip', 'warmUp');
   on('#leave', 'match', 'handTest');
   on('#end', 'end');
@@ -197,20 +203,19 @@ function clearStage() {
   world.slots = [{ id: 'ring', ...SLOT }];
 }
 
-/** With a camera or mouse ready: carry on with a match that was interrupted, or choose a character and warm up. */
+/** With a camera or mouse ready: carry on with a match that was interrupted, or warm up. */
 function begin() {
   problem = null;
   translate();
   if (scene) go('match');
-  else if (dressed) warmUp();
-  else dress();
+  else warmUp();
 }
 
-function dress() {
-  world.clear();
+$('#dress').onclick = () => {
+  dressedFrom = screen;
+  translate();
   go('character');
-}
-$('#dress').onclick = dress;
+};
 
 function warmUp() {
   test = null;
@@ -311,14 +316,14 @@ function apply(states: HandState[], now: number) {
   hands = states;
   if (screen === 'welcome') return;
   const events = states.flatMap((state, i) => {
-    const mine = world.update(state, i);
+    const mine = (screen === 'character' ? nowhere : world).update(state, i);
     stage.react(mine, state.slam !== null, performance.now(), i);
     return mine;
   });
   const pressed = events.some((e) => e.type === 'press');
   const sign = clearestSign(states);
 
-  if (camera && (screen === 'character' || screen === 'lobby')) point(states, now);
+  if (camera && (screen === 'character' || screen === 'warmUp' || screen === 'lobby')) point(states, now);
   if (screen === 'character') {
     if (sign?.name === 'thumbsUp' && sign.ms >= THUMB_MS) $('#ready').click();
   } else if (screen === 'warmUp') {
@@ -369,7 +374,7 @@ function point(states: HandState[], now: number) {
   for (const state of states) {
     if (!state.visible || state.sign?.name === 'thumbsUp') continue;
     const { x, y } = onPage(state);
-    const button = document.elementFromPoint(x, y)?.closest<HTMLElement>('.character button, #dress, .next .lang') ?? null;
+    const button = document.elementFromPoint(x, y)?.closest<HTMLElement>('.character button, .mine button') ?? null;
     // While dressing, the ring always shows where you point, because the drawn hand stands aside.
     if (!button && screen !== 'character') continue;
     if (!over || (button && (!over.button || button === dwell.target))) over = { button, x, y };
@@ -522,6 +527,7 @@ function draw() {
   }
   if (screen === 'match') showMatch(scene!);
   if (test) showTest(test);
-  stage.render(world, screen === 'character' ? onShow(now) : hands, now);
+  if (screen === 'character') stage.render(nowhere, onShow(now), now);
+  else stage.render(world, hands, now);
 }
 draw();

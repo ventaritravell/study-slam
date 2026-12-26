@@ -54,7 +54,8 @@ button:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
 .corner video { display: block; width: 190px; border-radius: 14px; transform: scaleX(-1); box-shadow: 0 0 0 3px var(--teal); }
 .corner.lost video { box-shadow: 0 0 0 3px var(--sand); opacity: .75; }
 .corner .hint { font-weight: 700; background: var(--sand); color: var(--night); border-radius: 10px; padding: .35em .7em; }
-.next { position: absolute; right: 24px; bottom: 24px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .8rem; max-width: calc(100vw - 48px); }
+.next { position: absolute; right: 24px; bottom: 24px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-end; gap: .8rem; max-width: calc(100vw - 48px); }
+.mine { display: grid; gap: .6rem; }
 
 .result { position: absolute; inset: 0; display: grid; place-content: center; background: #04101fb3; }
 .result > div { width: min(92vw, 560px); background: var(--panel); border-radius: 22px; padding: 2rem 2.2rem; box-shadow: 0 0 0 3px var(--teal); }
