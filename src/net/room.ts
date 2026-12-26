@@ -22,7 +22,7 @@ export type Refusal = Extract<Key, 'roomFull' | 'roomPlaying'>;
 
 type ToHost = Move | { type: 'hello'; name: string; token: string; look?: Character } | { type: 'live'; live: Packet } | { type: 'ready'; ready: boolean } | { type: 'ping' };
 type ToFriend =
-  | { type: 'room'; you: string; members: Member[] }
+  | { type: 'room'; you: string; members: Member[]; quiz?: string }
   | { type: 'refused'; why: Refusal }
   | { type: 'start'; players: Player[]; rounds: Round[] }
   | { type: 'news'; news: Snapshot }
@@ -47,12 +47,23 @@ export class HostRoom {
   readonly me = 'p1';
   match: Match | null = null;
   private seats: Seat[];
+  private about = '';
   private told = '';
   private pinged = 0;
   private made = 1;
 
   constructor(name: string, private events: RoomEvents, private now: () => number, look = DEFAULT) {
     this.seats = [{ id: this.me, name: tidyName(name), ready: false, here: true, look, token: '', link: null, heard: 0, outbox: new Outbox() }];
+  }
+
+  /** The name of the quiz they will play, or '' for flags and countries. */
+  get quiz() {
+    return this.about;
+  }
+  set quiz(name: string) {
+    if (name === this.about) return;
+    this.about = name;
+    this.tellRoom();
   }
 
   get members(): Member[] {
@@ -181,7 +192,7 @@ export class HostRoom {
 
   private tellRoom() {
     const { members } = this;
-    for (const { id, link } of this.seats) if (link) send(link, { type: 'room', you: id, members });
+    for (const { id, link } of this.seats) if (link) send(link, { type: 'room', you: id, members, quiz: this.about });
     this.events.changed();
   }
 
@@ -201,6 +212,7 @@ export class FriendRoom {
   readonly canStart = false;
   me = '';
   members: Member[] = [];
+  quiz = '';
   match: FriendMatch | null = null;
   private ready = false;
   private heard: number;
@@ -224,6 +236,7 @@ export class FriendRoom {
       const first = !this.me;
       this.me = message.you;
       this.members = message.members;
+      this.quiz = String(message.quiz ?? '').slice(0, 40);
       if (first && this.ready) send(this.link, { type: 'ready', ready: true });
       this.events.changed();
     }

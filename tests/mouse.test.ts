@@ -129,3 +129,11 @@ it('a left click counts while another button of the mouse is down or stuck', () 
   send('pointermove', { clientX: 51, clientY: 82, button: 0, buttons: 8 });
   expect(mouse.state()).toMatchObject({ slam: null, grabbing: false });
 });
+it('leaves the keys alone while someone types', () => {
+  for (const tagName of ['INPUT', 'TEXTAREA', 'SELECT', 'SUMMARY']) {
+    const e = Object.assign(new Event('keydown', { cancelable: true }), { code: 'Space' });
+    Object.defineProperty(e, 'target', { value: { tagName } });
+    target.dispatchEvent(e);
+    expect([tagName, e.defaultPrevented, mouse.state().slam]).toEqual([tagName, false, null]);
+  }
+});

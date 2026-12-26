@@ -6,6 +6,7 @@ import { newCode, tidyCode } from '../src/net/peer';
 import { FriendRoom, HostRoom, tidyName, type Link } from '../src/net/room';
 import { GEOGRAPHY } from '../src/quiz/geography';
 import { prepare } from '../src/quiz/prepare';
+import { toQuestions } from '../src/study/draft';
 import { World } from '../src/stage/layout';
 
 /** Every computer has its own clock. The friend's is far ahead of the host's. */
@@ -94,6 +95,26 @@ describe('a room', () => {
     run(200);
     expect(bo.match!.view.task!.text).toEqual(host.match!.view.task!.text);
     expect(bo.match!.players.map((p) => p.name)).toEqual(['Ana', 'Bo']);
+  });
+
+  it('tells everyone which quiz it is, also later and to whoever comes later', () => {
+    const bo = join('Bo');
+    expect(bo.room.quiz).toBe('');
+    host.room.quiz = 'The water cycle';
+    run(200);
+    expect(bo.room.quiz).toBe('The water cycle');
+    expect(join('Cy').room.quiz).toBe('The water cycle');
+  });
+
+  it('plays a quiz that the host made', () => {
+    const bo = join('Bo');
+    host.room.setReady(true);
+    bo.room.setReady(true);
+    run(200);
+    const drafts = [1, 2, 3, 4].map((n) => ({ ask: `Question ${n}?`, answers: ['yes', 'no', 'maybe', 'never'], why: '' }));
+    host.room.start(prepare(toQuestions(drafts, 'mine'), 8));
+    run(200);
+    expect(bo.match!.view.task!.text.en).toMatch(/^Question \d\?$/);
   });
 
   it('does not start with nobody else there', () => {

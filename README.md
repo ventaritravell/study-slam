@@ -21,6 +21,9 @@ Turn on the camera and warm up: your own picture fills the screen with see-throu
 put your hands. Then play eight geography questions (flags, countries, capitals) against a ghost: your own earlier times, or a made-up
 player the first time.
 
+**Make a quiz from what you study**: add a PDF, e-book (EPUB), Word file, slides, text or a photo of a page, or paste your notes.
+The game writes the questions, you check and change them, and then you play that quiz alone or with friends.
+
 Or choose **Play with friends**: one of you creates a room and sends the invite link, and two to four of you play the same
 match, each on your own computer. There is no voice in the game yet, so talk on a call while you play.
 
@@ -62,6 +65,19 @@ will do.
 plays the ghost, and the questions are in `src/quiz/geography.ts`. Flags come from
 [flag-icons](https://github.com/lipis/flag-icons) (MIT).
 
+## How a quiz is made from a book
+
+1. **Reading** (`src/study/read.ts`): the file is opened in the browser and never uploaded. pdf.js reads PDFs, fflate unzips e-books,
+   Word files and slides, and Tesseract reads photos. They are downloaded only when somebody adds such a file.
+2. **Asking** (`src/study/make.ts`): rules, not AI. It looks for lists of words with their meaning, sentences that say what something
+   is, years, amounts, and the names and ideas the text keeps coming back to. Wrong answers are other words of the same kind from
+   the same text, and the sentence itself is shown afterwards as the reason.
+3. **Checking** (`src/study/panel.ts`): rules make mistakes, so the player reads and corrects the questions before playing.
+4. **Better questions** (`src/study/draft.ts`): players who use an AI chat can copy a ready request, send it there themselves and paste
+   the answer back.
+
+Quizzes stay in the browser (`src/study/shelf.ts`). In a room, friends receive the name and the questions of the match, not the book.
+
 ## How playing together works
 
 1. **Meeting** (`src/net/peer.ts`): the room code is looked up at PeerJS, a free service that introduces two computers to each
@@ -90,7 +106,7 @@ Built with Claude Code (Anthropic), which wrote the code, tests and design docum
 
 Music: "Kid Games Music Comedy Situation Soundtrack Play Arcade" by chakong, chosen by the owner, who also chose the two button sounds.
 
-Three.js (MIT), PeerJS (MIT), MQTT.js (MIT), qrcode-generator (MIT), MediaPipe Tasks Vision (Apache 2.0), Vite and Vitest (MIT), fonts Bowlby One and Atkinson Hyperlegible Next
+Three.js (MIT), PeerJS (MIT), MQTT.js (MIT), pdf.js (Apache 2.0), fflate (MIT), Tesseract.js and its English and Spanish data (Apache 2.0), qrcode-generator (MIT), MediaPipe Tasks Vision (Apache 2.0), Vite and Vitest (MIT), fonts Bowlby One and Atkinson Hyperlegible Next
 (SIL Open Font License).
 
 ## Rights

@@ -55,7 +55,7 @@ export class MouseInput {
     on<KeyboardEvent>('keydown', (e) => {
       const sign = SIGN_KEYS[e.code];
       const on = (e.target as Element | null)?.tagName;
-      if (on === 'INPUT') return; // someone is typing
+      if (on && ['INPUT', 'TEXTAREA', 'SELECT', 'SUMMARY'].includes(on)) return; // someone is typing
       const onButton = on === 'BUTTON';
       if (e.code !== 'Space' && !sign) return;
       if (sign === 'thumbsUp' && onButton) return; // Enter still works buttons for people who use the keyboard

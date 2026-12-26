@@ -36,9 +36,48 @@ button:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
 .actions { display: flex; flex-wrap: wrap; gap: .8rem; }
 .problem { color: var(--night); background: var(--sand); border-radius: 12px; padding: .8em 1em; }
 
+/* The quiz to play, and making your own */
+.playing { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; font-weight: 700; }
+.playing .which { padding: .5em .9em; border-radius: 12px; background: #0c2a49e6; border-left: 8px solid var(--teal); }
+.study { align-content: start; padding-top: 4vh; }
+.study > div { display: grid; gap: .8rem; justify-items: start; width: min(86vw, 640px); }
+.study p { max-width: 100%; }
+.study label { font-weight: 700; }
+.study .check .actions { position: sticky; bottom: -5vh; width: 100%; padding: .9rem 0; background: var(--night); }
+.study input:not([type=file]), .study textarea, .study select { width: 100%; font: 500 1.05rem/1.35 var(--text); color: var(--night); background: var(--paper); border: 0; border-radius: 12px; padding: .6em .8em; }
+.study select { width: auto; max-width: min(78vw, 300px); }
+.study textarea { resize: vertical; }
+.study :is(input, textarea, select, summary):focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
+@media (max-width: 860px) { #ui:has(.study:not([hidden])) .next { display: none; } } /* they would cover the buttons */
+.quizzes { display: grid; gap: .6rem; width: 100%; }
+.quiz { display: flex; gap: .6rem; }
+.quiz .choose { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem 1rem; padding: .85em 1.1em; border: 0; border-radius: 12px; font: 500 1rem/1.3 var(--text); text-align: left; color: var(--paper); background: #0c2a49e6; box-shadow: inset 0 0 0 2px #43b3af66; cursor: pointer; }
+.quiz .choose b { overflow-wrap: anywhere; }
+.quiz .choose:hover { background: #14406a; }
+.quiz .choose[aria-checked=true] { background: var(--teal); color: var(--night); }
+.drop { display: grid; gap: .25rem; width: 100%; padding: 1.3em 1.4em; border: 3px dashed var(--teal); border-radius: 18px; color: var(--paper); background: #0c2a49cc; font: 500 1rem/1.35 var(--text); text-align: left; cursor: pointer; }
+.drop b { font: 400 1.25rem/1.15 var(--poster); color: var(--sand); }
+.drop:hover { background: #14406a; }
+.range { display: flex; flex-wrap: wrap; gap: .8rem; }
+.book:empty, .wrong:empty { display: none; }
+.wrong { color: var(--night); background: var(--sand); border-radius: 12px; padding: .7em 1em; font-weight: 700; }
+.chat { width: 100%; }
+.chat[open] { display: grid; gap: .7rem; justify-items: start; }
+.chat summary { font-weight: 700; color: var(--teal); cursor: pointer; }
+.chat > * + * { margin-top: .6rem; }
+.count { color: var(--teal); font-weight: 700; }
+.drafts { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; width: 100%; }
+.drafts li { border-radius: 12px; background: #0c2a49f2; border-left: 6px solid var(--teal); }
+.drafts li.bad { border-color: var(--sand); }
+.drafts summary { display: grid; gap: .15rem; padding: .7em 1em; cursor: pointer; border-radius: 12px; overflow-wrap: anywhere; }
+.drafts summary:hover { background: #14406a; }
+.drafts summary b { color: var(--sand); }
+.drafts details[open] { padding-bottom: 1em; }
+.drafts details > label, .drafts details > button { display: block; margin: .7em 1em 0; }
+
 /* Playing with friends */
-.friends, .room, .phone { gap: .9rem; overflow: auto; pointer-events: auto; background: linear-gradient(90deg, #04101ff7 42%, #04101f22 88%); }
-.friends h2, .room h2, .phone h2 { margin: 0; font: 400 clamp(2rem, 4.6vw, 3.6rem)/1.02 var(--poster); color: var(--sand); }
+.friends, .room, .phone, .study { gap: .9rem; overflow: auto; pointer-events: auto; background: linear-gradient(90deg, #04101ff7 42%, #04101f22 88%); }
+.friends h2, .room h2, .phone h2, .study h2 { margin: 0; font: 400 clamp(2rem, 4.6vw, 3.6rem)/1.02 var(--poster); color: var(--sand); }
 .friends p, .room p, .phone p { max-width: 48ch; }
 .safe { font-size: 1rem; color: #c6d8e6; }
 .friends form { display: grid; gap: .4rem; justify-items: start; }

@@ -120,7 +120,7 @@ export class Board {
     c.fillText(kicker, middle, 48);
     // A bright name stands out only if the words around it do not shine too.
     c.fillStyle = star ? PAPER : mood === 'good' ? '#ebd989' : mood === 'bad' ? '#bcd3e6' : PAPER;
-    const lines = wrap(c, star ? title.replace(star.name, whole(star.name)) : title, room, 2, 104, 210);
+    const lines = wrap(c, star ? title.replace(star.name, whole(star.name)) : title, room, title.length > LONG ? 3 : 2, 104, title.length > LONG ? 236 : 210, title.length > LONG ? plain : poster);
     lines.rows.forEach((row, i) => {
       const y = 196 + (i - (lines.rows.length - 1) / 2) * lines.size * 1.12;
       c.fillText(row, middle, y);
@@ -135,7 +135,11 @@ export class Board {
     });
     c.fillStyle = PAPER;
     fit(c, detail, 47, 650, TEXT, room);
-    c.fillText(detail, middle, 342);
+    if (c.measureText(detail).width * (47 / parseFloat(c.font.split(' ')[1])) < room * 1.25) c.fillText(detail, middle, 342);
+    else {
+      const two = wrap(c, detail, room, 2, 42, 92, plain);
+      two.rows.forEach((row, i) => c.fillText(row, middle, 326 + i * two.size * 1.08));
+    }
     if (!tiles.length) return;
     const d = this.column.pen;
     d.clearRect(0, 0, PX, PY);
@@ -203,10 +207,14 @@ function fit(c: CanvasRenderingContext2D, text: string, size: number, weight: nu
   while (c.measureText(text).width > room && (size -= 2) > 18);
 }
 
+/** A long question is easier to read in ordinary letters. */
+const LONG = 80;
+const plain = (c: CanvasRenderingContext2D, size: number) => (c.font = `750 ${size}px ${TEXT}`);
+
 /** Breaks a title into evenly long lines, as large as fits. */
-function wrap(c: CanvasRenderingContext2D, text: string, width: number, most: number, size: number, high: number) {
+function wrap(c: CanvasRenderingContext2D, text: string, width: number, most: number, size: number, high: number, letters: (c: CanvasRenderingContext2D, size: number) => unknown = poster) {
   for (; ; size -= 4) {
-    poster(c, size);
+    letters(c, size);
     const total = c.measureText(text).width;
     const count = Math.ceil(total / width);
     if ((count > most || count * size * 1.12 > high) && size > 32) continue;

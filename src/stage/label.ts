@@ -65,16 +65,26 @@ export function drawAnswer(c: CanvasRenderingContext2D, text: string, x: number,
   rows.forEach((row, i) => c.fillText(row, x, y + (i - (rows.length - 1) / 2) * size * 1.08));
 }
 
-/** Two words go under each other when that makes them larger. */
+/** Words go under each other, in lines about as long, when that makes them larger. */
 function rowsOf(text: string) {
-  const space = text.lastIndexOf(' ');
-  return space > 0 && text.length > 8 ? [text.slice(0, space), text.slice(space + 1)] : [text];
+  if (text.length <= 8 || !text.includes(' ')) return [text];
+  const count = text.length > 26 ? 3 : 2;
+  const rows: string[] = [];
+  let rest = text;
+  for (let left = count; left > 1 && rest.includes(' '); left--) {
+    const ideal = rest.length / left;
+    const spaces = [...rest.matchAll(/ /g)].map((m) => m.index);
+    const at = spaces.reduce((best, i) => (Math.abs(i - ideal) <= Math.abs(best - ideal) ? i : best));
+    rows.push(rest.slice(0, at));
+    rest = rest.slice(at + 1);
+  }
+  return [...rows, rest];
 }
 
 /** The largest letters that fit. */
 export function answerSize(c: CanvasRenderingContext2D, text: string, most: number) {
   const rows = rowsOf(text);
-  let size = rows.length > 1 ? 110 : 150;
+  let size = rows.length > 2 ? 74 : rows.length > 1 ? 110 : 150;
   do poster(c, (size -= 6));
   while (rows.some((row) => c.measureText(row).width > most) && size > 24);
   return size;
