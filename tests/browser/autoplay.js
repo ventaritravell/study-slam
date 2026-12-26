@@ -29,7 +29,7 @@ export async function play(reply = () => key('Digit' + (1 + Math.floor(Math.rand
     if (now !== last) {
       log.push(`${now} | ${[...document.querySelectorAll('.scores b')].map((b) => b.textContent)}`);
       last = now;
-      if (/Slam when|Slam to steal/.test(now)) {
+      if (/Know it|Slam to steal/.test(now)) {
         await wait(200);
         key('Space');
       } else if (/Click its button|Fill the frames/.test(now)) {

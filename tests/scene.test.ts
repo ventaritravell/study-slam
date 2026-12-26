@@ -154,7 +154,7 @@ describe('pick', () => {
     hold('one', 3000);
     expect(s.match.view.phase).toBe('answer');
   });
-  it('a hand still down on a button does not answer the follow-up', () => {
+  it('a hand still down does not answer the follow-up', () => {
     start('pick', { pick: { ms: 9000, right: false } });
     getTurn();
     frame();

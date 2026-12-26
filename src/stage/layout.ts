@@ -24,10 +24,13 @@ const TAKEN = 0.15;
 /** A button is pressed by a hand that was above the first line and comes down past the second. */
 const PAD_ABOVE = 0.6;
 const PAD_DOWN = 0.68;
-const PAD_REACH = 0.09;
 const BUZZER_REACH = 0.11;
 /** A hand near the edge of the picture vanishes on its way down. Having fallen this far is enough then. */
 const PAD_LOST = 0.1;
+/** A hand need not swing. Being on a coloured button is enough, or staying above it for a moment: the choice can still
+ * change. The red one sends, so it asks for more: a hand low on it, for longer. */
+const PAD_TOUCH = 0.6;
+const TOUCH_MS = { low: 120, high: 500, send: 600 };
 /** New buttons do not listen to the swing that brought them up. */
 const PAD_WAIT_MS = 400;
 
@@ -62,6 +65,8 @@ export class World {
     /** Closed, and has not picked anything up since. */
     empty: false,
     pads: [] as Pad[], padsFrom: 0, raised: false,
+    /** The button it is over, since when, and whether that has counted already. */
+    over: null as string | null, since: 0, counted: false,
   }));
 
   placeBlock(id: string, x: number, y: number, look: Look = {}) {
@@ -152,24 +157,32 @@ export class World {
     return events;
   }
 
-  /** Where this hand comes down on the table right now, if it does. One swing counts once. */
+  /** Where this hand presses the table right now, if it does. */
   private comesDown(hand: HandState, own: (typeof this.hands)[number], closing: boolean, fell: number, t: number): { x: number } | null {
-    if (own.pads !== this.pads) Object.assign(own, { pads: this.pads, padsFrom: t + PAD_WAIT_MS, raised: false });
+    if (own.pads !== this.pads) Object.assign(own, { pads: this.pads, padsFrom: t + PAD_WAIT_MS, raised: false, over: null });
     if (hand.clicks) return hand.slam ?? (closing && hand.y > PAD_ABOVE ? hand : null);
     if (t < own.padsFrom) return null;
+    const over = hand.visible ? (this.padUnder(hand)?.id ?? 'red') : null;
+    if (over !== own.over) Object.assign(own, { over, since: t, counted: false });
     if (hand.visible && hand.y < PAD_ABOVE) own.raised = true;
-    const down = hand.visible ? hand.y > PAD_DOWN : fell > PAD_LOST;
-    if (!own.raised || !(hand.slam || down)) {
-      own.raised &&= hand.visible;
-      return null;
-    }
-    own.raised = false;
+    const swung = own.raised && (hand.slam !== null || (hand.visible ? hand.y > PAD_DOWN : fell > PAD_LOST));
+    if (!hand.visible) own.raised = false;
+    if (!swung && (own.counted || !this.touched(hand, over, t - own.since))) return null;
+    Object.assign(own, { raised: false, counted: true });
     return hand;
   }
 
-  /** The button a hand is over, however high. */
+  private touched(hand: HandState, over: string | null, ms: number) {
+    const low = hand.y > PAD_TOUCH;
+    if (over === null) return false;
+    if (over === 'red') return low && ms >= TOUCH_MS.send && this.pads.some((p) => p.chosen);
+    return ms >= (low ? TOUCH_MS.low : TOUCH_MS.high);
+  }
+
+  /** The coloured button a hand is over, however high. Only the red one, in the middle, lies between them. */
   padUnder({ x }: { x: number }): Pad | null {
-    return nearest(this.pads.map((pad) => ({ pad, x: pad.x, y: 0 })), { x, y: 0 }, PAD_REACH * Math.sqrt(STAGE_ASPECT))?.pad ?? null;
+    if (Math.abs(x - BUZZER.x) < BUZZER_REACH) return null;
+    return this.pads.reduce<Pad | null>((best, pad) => (best && Math.abs(best.x - x) <= Math.abs(pad.x - x) ? best : pad), null);
   }
 
   /** Moves thrown blocks along. Call once per picture, after both hands. */

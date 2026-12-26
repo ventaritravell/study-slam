@@ -21,11 +21,11 @@ beforeEach(() => {
 });
 
 describe('pressing a button on the table', () => {
-  it('a raised hand that comes down presses the one below it, once', () => {
+  it('a raised hand that comes down presses the one below it', () => {
     show(at(0.71, 0.4), 600);
     show(at(0.71, 0.6));
     show(at(0.72, 0.8), 1000);
-    expect(chosen()).toEqual(['p2']);
+    expect(new Set(chosen())).toEqual(new Set(['p2']));
   });
   it('an open hand, a fist and a pointing finger all work', () => {
     for (const o of [{ grabbing: false }, { grabbing: true }, { sign: { name: 'one' as const, ms: 900 } }]) {
@@ -33,7 +33,7 @@ describe('pressing a button on the table', () => {
       events = [];
       show(at(0.12, 0.4, o), 600);
       show(at(0.12, 0.85, o), 100);
-      expect(chosen()).toEqual(['p0']);
+      expect(new Set(chosen())).toEqual(new Set(['p0']));
     }
   });
   it('the hand that has just hit the buzzer is not an answer', () => {
@@ -44,10 +44,38 @@ describe('pressing a button on the table', () => {
     show(at(0.29, 0.9), 100);
     expect(chosen()).toEqual(['p1']);
   });
-  it('sliding sideways or shaking low down presses nothing', () => {
-    show(at(0.2, 0.9), 600);
-    for (let i = 0; i < 40; i++) show(at(0.2 + i * 0.015, 0.8 + (i % 2) * 0.1));
+  it('a low hand that slides onto a button chooses it, without being raised first', () => {
+    show(at(0.5, 0.85), 900);
+    expect(events).toEqual([]);
+    show(at(0.4, 0.8));
+    show(at(0.29, 0.8), 250);
+    expect(chosen()).toEqual(['p1']);
+    show(at(0.12, 0.75), 250);
+    expect(chosen()).toEqual(['p1', 'p0']);
+  });
+  it('a hand held above a button, or pushed towards the screen there, chooses it after a moment', () => {
+    show(at(0.5, 0.4), 500);
+    show(at(0.71, 0.45), 300);
     expect(chosen()).toEqual([]);
+    show(at(0.71, 0.45), 350);
+    expect(chosen()).toEqual(['p2']);
+    show(at(0.71, 0.45), 3000);
+    expect(chosen()).toHaveLength(1);
+  });
+  it('passing over a button on the way to another does not choose it', () => {
+    show(at(0.5, 0.45), 500);
+    for (let x = 0.5; x > 0.12; x -= 0.03) show(at(x, 0.45));
+    show(at(0.12, 0.45), 700);
+    expect(chosen()).toEqual(['p0']);
+  });
+  it('resting low on the red button sends once something is chosen, but never from above it', () => {
+    show(at(0.29, 0.75), 900);
+    world.pads[1].chosen = true;
+    show(at(0.5, 0.45), 2000);
+    expect(events.map((e) => e.type)).toEqual(['choose']);
+    show(at(0.29, 0.75), 300);
+    show(at(0.5, 0.75), 900);
+    expect(events.map((e) => e.type)).toEqual(['choose', 'choose', 'press']);
   });
   it('a swing so fast that the hand blurs away presses where it fell, and does not buzz', () => {
     show(at(0.88, 0.4), 600);
@@ -56,22 +84,19 @@ describe('pressing a button on the table', () => {
     expect(chosen()).toEqual(['p3']);
     expect(events.some((e) => e.type === 'press')).toBe(false);
   });
-  it('coming down between two buttons presses nothing', () => {
-    show(at(0.6, 0.4), 600);
-    show(at(0.6, 0.9), 100);
-    expect(chosen()).toEqual([]);
+  it('there are no gaps: beside or between buttons, the nearest one is meant', () => {
+    for (const [x, id] of [[0, 'p0'], [0.2, 'p0'], [0.38, 'p1'], [0.62, 'p2'], [1, 'p3']] as const) {
+      world.pads = pads();
+      events = [];
+      show(at(0.5, 0.4), 600);
+      show(at(x, 0.8), 250);
+      expect(chosen()).toEqual([id]);
+    }
   });
   it('either hand can press', () => {
     show(at(0.29, 0.4), 600, 1);
     show(at(0.29, 0.9), 100, 1);
     expect(chosen()).toEqual(['p1']);
-  });
-  it('new buttons need the hand to be raised again', () => {
-    show(at(0.29, 0.4), 600);
-    show(at(0.29, 0.9), 100);
-    world.pads = pads();
-    show(at(0.29, 0.9), 1000);
-    expect(chosen()).toHaveLength(1);
   });
   it('coming down on the red button in the middle sends, and does not choose', () => {
     show(at(0.5, 0.4), 600);
@@ -80,7 +105,8 @@ describe('pressing a button on the table', () => {
     expect(events.map((e) => e.type)).toEqual(['press']);
   });
   it('one swing is one press, even if it slides on to the red button', () => {
-    show(at(0.29, 0.4), 600);
+    show(at(0.5, 0.4), 600);
+    show(at(0.29, 0.5));
     show(at(0.29, 0.7));
     show(at(0.45, 0.8, { slam: { t, x: 0.5 } }));
     show(at(0.5, 0.9), 300);
@@ -93,11 +119,9 @@ describe('pressing a button on the table', () => {
     show({ ...NO_HAND, x: 0.71, y: 0.6 }, 100);
     expect(chosen()).toEqual(['p2']);
   });
-  it('a hand that leaves the picture sideways, or while held still, presses nothing', () => {
-    show(at(0.71, 0.5), 900);
-    show({ ...NO_HAND, x: 0.71, y: 0.5 }, 100);
-    show(at(0.71, 0.4), 600);
-    show(at(0.88, 0.42), 300);
+  it('a hand that leaves the picture sideways presses nothing', () => {
+    show(at(0.5, 0.4), 600);
+    show(at(0.88, 0.42), 200);
     show({ ...NO_HAND, x: 0.88, y: 0.42 }, 100);
     expect(events).toEqual([]);
   });
