@@ -21,8 +21,19 @@ const AIM = 0.42;
 /** A place that is taken has to be hit better than a free one. */
 const TAKEN = 0.15;
 
+/** A button is pressed by a hand that was above the first line and comes down past the second. */
+const PAD_ABOVE = 0.6;
+const PAD_DOWN = 0.68;
+const PAD_REACH = 0.09;
+const BUZZER_REACH = 0.11;
+/** A hand near the edge of the picture vanishes on its way down. Having fallen this far is enough then. */
+const PAD_LOST = 0.1;
+/** New buttons do not listen to the swing that brought them up. */
+const PAD_WAIT_MS = 400;
+
 export type StageEvent =
   | { type: 'press'; t: number; pressedAt?: number }
+  | { type: 'choose'; id: string }
   | { type: 'grab'; id: string }
   | { type: 'drop'; id: string; slot: string | null };
 
@@ -31,6 +42,8 @@ type Spot = { x: number; y: number };
 type Thrown = Flight & { to: { slot: Slot } | { hand: number } | null };
 export type Block = Spot & { home: Spot; held: boolean; slot: string | null; flying: Thrown | null; look: Look };
 export type Slot = Spot & { id: string };
+/** A square button on the table. */
+export type Pad = Spot & { id: string; number: number; chosen?: boolean };
 /** How a block is drawn. Without a label it is a plain cube. */
 export type Look = { label?: string; number?: number; tone?: 'plain' | 'dim' | 'right' | 'wrong'; charge?: number };
 
@@ -38,12 +51,18 @@ export type Look = { label?: string; number?: number; tone?: 'plain' | 'dim' | '
 export class World {
   readonly blocks = new Map<string, Block>();
   slots: Slot[] = [{ id: 'ring', ...SLOT }];
+  /** Buttons to choose from, left and right of the buzzer, which then sends the choice. Set a new list for a new choice. */
+  pads: Pad[] = [];
   /** When locked, blocks cannot be picked up. */
   locked = false;
   /** The hand that went out of sight while carrying a block that the other, open hand now keeps for it. */
   private hidden: number | null = null;
   /** For each hand: the block it carries, how long it may still be open while catching it, and how it was last seen and moved. */
-  private hands = [0, 1].map(() => ({ carrying: null as string | null, catching: 0, last: NO_HAND, path: [] as Moment[] }));
+  private hands = [0, 1].map(() => ({ carrying: null as string | null, catching: 0, last: NO_HAND, path: [] as Moment[],
+    /** Closed, and has not picked anything up since. */
+    empty: false,
+    pads: [] as Pad[], padsFrom: 0, raised: false,
+  }));
 
   placeBlock(id: string, x: number, y: number, look: Look = {}) {
     this.removeBlock(id);
@@ -70,7 +89,9 @@ export class World {
     const other = this.hands[1 - which];
     const events: StageEvent[] = [];
     const closing = hand.grabbing && !own.last.grabbing;
+    if (closing || !hand.grabbing) own.empty = hand.grabbing;
     own.last = hand;
+    const fell = hand.visible ? 0 : (own.path.at(-1)?.y ?? 0) - Math.min(...own.path.map((m) => m.y));
     if (!hand.visible && own.carrying === null) own.path = [];
     if (hand.visible && !Number.isNaN(t)) own.path = [...own.path.filter((m) => t - m.t < 600), { t, x: hand.x, y: hand.y }];
 
@@ -102,19 +123,26 @@ export class World {
       return [...events, this.settle(id, slot)];
     }
 
-    if (hand.slam && Math.abs(hand.slam.x - BUZZER.x) < BUZZER.halfWidth) {
+    if (this.pads.length) {
+      const at = this.comesDown(hand, own, closing, fell, t);
+      const pad = at && this.padUnder(at);
+      if (pad) events.push({ type: 'choose', id: pad.id });
+      else if (at && Math.abs(at.x - BUZZER.x) < BUZZER_REACH) events.push({ type: 'press', t });
+    } else if (hand.slam && Math.abs(hand.slam.x - BUZZER.x) < BUZZER.halfWidth) {
       const { t, pressedAt } = hand.slam;
       events.push(pressedAt === undefined ? { type: 'press', t } : { type: 'press', t, pressedAt });
     }
-    if (closing && hand.visible) {
+    if (own.empty && hand.visible) {
       const near = this.reachable(hand);
       const free = near === null ? Infinity : apart(this.blocks.get(near)!, hand);
-      const theirs = other.carrying === null ? null : this.blocks.get(other.carrying)!;
+      const theirs = !closing || other.carrying === null ? null : this.blocks.get(other.carrying)!;
       if (theirs && !this.locked && (this.hidden === which || Math.min(apart(other.last, hand), apart(theirs, hand)) < Math.min(free, PASS_RADIUS))) {
         events.push({ type: 'grab', id: other.carrying! });
         this.give(other.carrying!, 1 - which, which);
+        own.empty = false;
       } else if (near !== null) {
         own.carrying = near;
+        own.empty = false;
         const block = this.blocks.get(near)!;
         Object.assign(block, { held: true, slot: null, flying: null });
         this.carry(block, hand);
@@ -122,6 +150,26 @@ export class World {
       }
     }
     return events;
+  }
+
+  /** Where this hand comes down on the table right now, if it does. One swing counts once. */
+  private comesDown(hand: HandState, own: (typeof this.hands)[number], closing: boolean, fell: number, t: number): { x: number } | null {
+    if (own.pads !== this.pads) Object.assign(own, { pads: this.pads, padsFrom: t + PAD_WAIT_MS, raised: false });
+    if (hand.clicks) return hand.slam ?? (closing && hand.y > PAD_ABOVE ? hand : null);
+    if (t < own.padsFrom) return null;
+    if (hand.visible && hand.y < PAD_ABOVE) own.raised = true;
+    const down = hand.visible ? hand.y > PAD_DOWN : fell > PAD_LOST;
+    if (!own.raised || !(hand.slam || down)) {
+      own.raised &&= hand.visible;
+      return null;
+    }
+    own.raised = false;
+    return hand;
+  }
+
+  /** The button a hand is over, however high. */
+  padUnder({ x }: { x: number }): Pad | null {
+    return nearest(this.pads.map((pad) => ({ pad, x: pad.x, y: 0 })), { x, y: 0 }, PAD_REACH * Math.sqrt(STAGE_ASPECT))?.pad ?? null;
   }
 
   /** Moves thrown blocks along. Call once per picture, after both hands. */

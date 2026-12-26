@@ -28,7 +28,7 @@ export type MatchView = {
 };
 
 export const TIMES = {
-  buzz: 15000, steal: 5000, pick: 8000, sort: 15000, teach: 20000, checked: 3500, earlyLock: 500, noSkip: 800,
+  buzz: 15000, steal: 5000, pick: 12000, sort: 15000, teach: 20000, checked: 3500, earlyLock: 500, noSkip: 800,
 };
 const POINTS = { first: 100, steal: 50, followup: 50 };
 const MAX_TEACH = 3;

@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { HandState } from '../hands/types';
 import type { Character } from '../character';
+import { Board, type BoardView } from './board';
 import { labelTexture } from './label';
 import { BUZZER, type Look, type StageEvent, type World } from './layout';
+import { Pads } from './pads';
 import { RealHand } from './realHand';
 
 /** Size of the playing area in 3D units. */
@@ -45,9 +47,13 @@ export class Stage {
   private pressedAt = -Infinity;
   private droppedAt = -Infinity;
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private screen = new Board();
+  private pads = new Pads();
+  /** What the big screen shows, or null when it is off. */
+  board: BoardView | null = null;
   /** The buzzer lights up when it wants to be hit. */
   buzzerLit = true;
-  /** It sinks into the floor to make room for the answer frames. */
+  /** It sinks into the floor to make room for the frames of a sorting question. */
   buzzerUp = true;
   /** 'small' while choosing an answer, so they hide less; 'dressing' shows them large on the left, beside the choices. */
   show: 'normal' | 'small' | 'dressing' = 'normal';
@@ -117,6 +123,7 @@ export class Stage {
     side.position.set(9, 3, 4);
     this.scene.add(key, key.target, side, new THREE.HemisphereLight(0x8fc7e8, 0x0a1f3a, 1.1));
 
+    this.scene.add(this.screen.group, this.pads.group);
     this.scene.add(...this.hands.map((h) => h.group));
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
@@ -132,6 +139,7 @@ export class Stage {
     if (slammed) this.slammedAt[which] = tMs;
     for (const e of events) {
       if (e.type === 'press') this.pressedAt = tMs;
+      if (e.type === 'choose') this.pads.press(Number(e.id), tMs);
       if (e.type === 'drop' && e.slot !== null) this.droppedAt = tMs;
     }
   }
@@ -150,6 +158,7 @@ export class Stage {
       const slam = since(this.slammedAt[i], 260);
       const onButton = Math.abs(at.x - this.buzzer.position.x);
       if (this.buzzerUp && onButton < 2.6) at.y = Math.max(at.y, this.buzzer.position.y + 1.4 - onButton * 0.3); // rests on it, never inside it
+      if (world.pads.length && onButton >= 2) at.y = Math.max(at.y, place(0, world.pads[0].y).y + 0.75);
       if (press > 0.35 && slam > 0) at.lerp(new THREE.Vector3(this.buzzer.position.x, this.buzzer.position.y + 1.15, 0.4), Math.min(1, press * 1.6));
       // Nearer to the player than the blocks, along the line of sight, so it stays over what it points at.
       at.lerp(this.camera.position, 0.06);
@@ -165,6 +174,9 @@ export class Stage {
     this.halo.material.opacity = above * (over ? 1 : 0.3);
     this.halo.scale.setScalar(1 + (1 - press) * press * 2.2);
 
+    this.screen.show(this.board, this.calm);
+    const near = hands.filter((h) => h.visible).map((h) => world.padUnder(h)?.id ?? null);
+    this.pads.render(world.pads, near, place, tMs);
     this.showSlots(world, pulse, drop);
     this.showBlocks(world, hands, tMs);
     this.backdrop.uniforms.time.value = this.calm ? 0 : tMs / 1000;

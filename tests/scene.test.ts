@@ -18,7 +18,7 @@ let hand: HandState;
 const frame = (o: Partial<HandState> = {}, ms = 33) => {
   t += ms;
   hand = { ...hand, slam: null, sign: null, ...o };
-  s.update(hand, world.update(hand), t);
+  s.update(hand, world.update(hand, 0, t), t);
 };
 const wait = (ms: number, o: Partial<HandState> = {}) => {
   for (const end = t + ms; t < end; ) frame(o);
@@ -37,6 +37,23 @@ const carry = (option: string, slot = 0) => {
   frame({ x: to.x, y: to.y + HOLD_LIFT });
   frame({ grabbing: false });
 };
+/** Raises a hand and brings it down on the big red button. */
+const send = () => {
+  wait(100, { x: BUZZER.x, y: 0.4, grabbing: false });
+  frame({ x: BUZZER.x, y: 0.9 });
+};
+/** Presses the button of an answer, then sends it. */
+const press = (option: string) => {
+  choose(option);
+  send();
+};
+const choose = (option: string) => {
+  const i = s.match.view.task!.options.findIndex((o) => o.id === option);
+  const { x } = world.pads[i];
+  wait(500, { x, y: 0.4, grabbing: false });
+  frame({ x, y: 0.9 });
+};
+const toneOf = (label: string) => s.hud('en').tiles.find((o) => o.label === label)!.tone;
 const hold = (name: SignName, ms: number) => {
   for (let held = 0; held < ms; held += 33) frame({ sign: { name, ms: held } });
 };
@@ -59,66 +76,92 @@ const getTurn = () => {
 describe('pick', () => {
   beforeEach(() => start('pick'));
 
-  it('shows nothing to grab while reading, then locked blocks, then lets the winner answer', () => {
+  it('shows the answers after reading, and the buttons only to the winner', () => {
     frame();
-    expect(world.blocks.size).toBe(0);
+    expect(s.hud('en').tiles).toEqual([]);
     until('buzz');
     frame();
-    expect(world.blocks.size).toBe(3);
-    expect(world.locked).toBe(true);
+    expect(s.hud('en').tiles.map((o) => o.label).sort()).toEqual(['1', '2', '3']);
+    expect(world.pads).toHaveLength(0);
     expect(s.buzzerUp && s.buzzerLit).toBe(true);
     getTurn();
     frame();
-    expect(world.locked).toBe(false);
-    expect(s.buzzerUp).toBe(false);
+    expect(world.pads.map((p) => p.number)).toEqual([1, 2, 3]);
+    expect(world.blocks.size).toBe(0);
+    expect(s.buzzerUp).toBe(true); // it sends the answer
+    expect(s.buzzerLit).toBe(false);
   });
-  it('dropping the right block in the frame scores 100', () => {
+  it('pressing the button of the right answer scores 100', () => {
     getTurn();
     frame();
-    carry('o0');
+    press('o0');
     expect(s.match.view).toMatchObject({ phase: 'reveal', outcome: 'right', scores: { me: 100 } });
     frame();
-    expect(world.blocks.get(blockOf('o0'))!.look.tone).toBe('right');
+    expect(toneOf('1')).toBe('right');
+    expect(toneOf('2')).toBe('dim');
+    expect(world.pads).toHaveLength(0);
   });
-  it('holding up fingers picks that number, after a moment', () => {
+  it('a coloured button only chooses; the choice can change until the red button sends it', () => {
     getTurn();
     frame();
-    const number = [...world.blocks.values()].find((b) => b.look.label === '1')!.look.number!;
-    const name = (['one', 'two', 'three', 'four'] as const)[number - 1];
-    hold(name, 500);
+    choose('o1');
+    frame();
     expect(s.match.view.phase).toBe('answer');
-    expect(world.blocks.get(blockOf('o0'))!.look.charge).toBeGreaterThan(0.4);
-    hold(name, 1000);
+    expect(toneOf('2')).toBe('chosen');
+    expect(s.buzzerLit).toBe(true);
+    choose('o0');
+    frame();
+    expect([toneOf('1'), toneOf('2')]).toEqual(['chosen', 'plain']);
+    expect(world.pads.filter((p) => p.chosen)).toHaveLength(1);
+    send();
     expect(s.match.view).toMatchObject({ outcome: 'right', scores: { me: 100 } });
   });
-  it('fingers already up when the turn begins count from that moment', () => {
-    until('buzz');
-    wait(400);
-    slam();
-    let held = 5000;
-    const keep = (ms: number) => { for (const end = t + ms; t < end; held += 33) frame({ sign: { name: 'one', ms: held } }); };
-    while (s.match.view.phase === 'buzz') keep(33);
-    keep(600);
+  it('the red button without a choice sends nothing', () => {
+    getTurn();
+    wait(500);
+    send();
     expect(s.match.view.phase).toBe('answer');
-    keep(400);
-    expect(s.match.view.phase).not.toBe('answer');
   });
-  it('fingers still up from before do not answer the follow-up unread', () => {
+  it('what is chosen when time runs out counts', () => {
+    getTurn();
+    frame();
+    choose('o0');
+    wait(13000);
+    expect(s.match.view.scores.me).toBe(100);
+  });
+  it('a choice is forgotten for the next question', () => {
     start('pick', { pick: { ms: 9000, right: false } });
     getTurn();
     frame();
-    carry('o1');
+    press('o1');
     until('followup');
-    for (let i = 0; i < 60; i++) frame({ sign: { name: 'one', ms: 5000 + i * 33 } });
+    frame();
+    expect(s.hud('en').tiles.every((o) => o.tone === 'plain')).toBe(true);
+    wait(600);
+    send();
     expect(s.match.view.phase).toBe('followup');
   });
-  it('a chosen block goes back to its row, so the buzzer does not hide it', () => {
+  it('the slam that wins the tur does not answer as well', () => {
+    until('buzz');
+    wait(400, { x: 0.5, y: 0.4 });
+    frame({ x: 0.5, y: 0.7, slam: { t: t + 20, x: BUZZER.x } });
+    wait(1500, { x: 0.5, y: 0.9 });
+    expect(s.match.view).toMatchObject({ phase: 'answer', askedTo: 'me' });
+  });
+  it('fingers held up do not answer: a pointing hand is on its way to a button', () => {
     getTurn();
     frame();
-    carry('o0');
+    hold('one', 3000);
+    expect(s.match.view.phase).toBe('answer');
+  });
+  it('a hand still down on a button does not answer the follow-up', () => {
+    start('pick', { pick: { ms: 9000, right: false } });
+    getTurn();
     frame();
-    const b = world.blocks.get(blockOf('o0'))!;
-    expect([b.x, b.y]).toEqual([b.home.x, b.home.y]);
+    press('o1');
+    until('followup');
+    wait(2000);
+    expect(s.match.view.phase).toBe('followup');
   });
   it('a key pressed just before the buzz clock ends still counts', () => {
     start('pick', { pick: { ms: 60000, right: false } });
@@ -130,49 +173,45 @@ describe('pick', () => {
     wait(400);
     expect(s.match.view.askedTo).toBe('me');
   });
-  it('four fingers with three answers does nothing', () => {
+  it('key 4 with three answers does nothing', () => {
     getTurn();
     frame();
-    hold('four', 2000);
+    frame({ sign: { name: 'four', ms: Infinity } });
     expect(s.match.view.phase).toBe('answer');
   });
-  it('a key answers at once', () => {
+  it('number keys choose and Space sends', () => {
     getTurn();
     frame();
-    frame({ sign: { name: 'one', ms: Infinity } });
+    frame({ clicks: true, sign: { name: 'one', ms: Infinity } });
+    expect(s.match.view.phase).toBe('answer');
+    frame({ clicks: true, slam: { t: t + 283, x: BUZZER.x, pressedAt: t + 33 } });
     expect(s.match.view.phase).not.toBe('answer');
   });
-  it('time running out with a block in the hand is a miss and puts it back', () => {
+  it('time running out is a miss and takes the buttons away', () => {
     getTurn();
-    frame();
-    const b = world.blocks.get(blockOf('o0'))!;
-    frame({ x: b.x, y: b.y });
-    frame({ grabbing: true });
-    wait(9000, { grabbing: true });
+    wait(13000);
     expect(s.match.missed('me')).toHaveLength(1);
-    expect([...world.blocks.values()].some((x) => x.held)).toBe(false);
+    expect(world.pads).toHaveLength(0);
   });
   it('switching language changes the words, not the order', () => {
     until('buzz');
     frame();
-    const before = [...world.blocks.keys()];
+    const before = s.hud('en').tiles.map((o) => o.label);
     expect(s.hud('en').title).toBe('English?');
     expect(s.hud('es').title).toBe('¿Español?');
-    s.lang = 'es';
-    frame();
-    expect([...world.blocks.keys()]).toEqual(before);
+    expect(s.hud('es').tiles.map((o) => o.label)).toEqual(before);
   });
   it('slam or thumbs up moves on from the explanation', () => {
     getTurn();
     frame();
-    carry('o0');
+    press('o0');
     wait(1000);
     hold('thumbsUp', 700);
     expect(s.match.view.phase).toBe('end');
     start('pick');
     getTurn();
     frame();
-    carry('o0');
+    press('o0');
     wait(1000);
     slam();
     expect(s.match.view.phase).toBe('end');
@@ -192,22 +231,22 @@ describe('pick', () => {
     until('answer');
     expect(s.match.records('me')).toEqual({});
     frame();
-    carry('o0');
+    press('o0');
     expect(s.match.records('me').pick.ms).toBeLessThan(1500);
   });
 });
 
 describe('a miss alone', () => {
-  it('explains, then asks the follow-up with new blocks for 50', () => {
+  it('explains, then asks the follow-up with new answers for 50', () => {
     start('pick', { pick: { ms: 9000, right: false } });
     getTurn();
     frame();
-    carry('o1');
+    press('o1');
     until('followup');
     frame();
     expect(s.hud('en').title).toBe('Next?');
-    expect(world.locked).toBe(false);
-    carry('o0');
+    expect(s.hud('en').tiles.map((o) => o.label).sort()).toEqual(['4', '5', '6']);
+    press('o0');
     expect(s.match.view.scores.me).toBe(50);
     expect(s.hud('en').detail).not.toContain('because'); // that explained the first question
   });
@@ -217,12 +256,10 @@ it('while the ghost can steal, the wrong choice is marked and nothing gives the 
   start('pick', { pick: { ms: 9000, right: false } });
   getTurn();
   frame();
-  hold('one', 900);
+  press('o1');
   frame();
-  const looks = [...world.blocks.values()].map((b) => b.look);
   expect(s.match.view.phase).toBe('steal');
-  expect(looks.map((l) => l.tone)).toEqual(['wrong', 'plain', 'plain']);
-  expect(looks.every((l) => !l.charge)).toBe(true);
+  expect([toneOf('1'), toneOf('2'), toneOf('3')]).toEqual(['plain', 'wrong', 'plain']);
 });
 
 describe('sort', () => {

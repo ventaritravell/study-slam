@@ -59,7 +59,7 @@ export class MouseInput {
     const curl = grabbing ? 1 : 0;
     const show = !grabbing && this.shown && performance.now() < this.shown.until ? this.shown.name : null;
     return {
-      ...NO_HAND, visible: true, x, y, curl, grabbing, slam,
+      ...NO_HAND, visible: true, clicks: true, x, y, curl, grabbing, slam,
       fingers: show ? SHAPES[show] : Array(5).fill(curl),
       sign: sign && { name: sign, ms: Infinity },
     };

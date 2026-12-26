@@ -1,0 +1,138 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { COLOURS, NIGHT, PAPER, drawAnswer, poster } from './label';
+
+export type Tile = { label: string; number: number; tone: 'plain' | 'chosen' | 'right' | 'wrong' | 'dim' };
+/** What the big screen says. `time` is the share of the time left, or null when no clock is shown. */
+export type BoardView = {
+  kicker: string; title: string; detail: string; mood: 'ask' | 'good' | 'bad' | 'plain'; time: number | null; tiles: Tile[];
+};
+
+const WIDE = 11.4;
+const HIGH = 5.7;
+const PX = 1536;
+const PY = Math.round((PX * HIGH) / WIDE);
+const TEXT = '"Atkinson Hyperlegible Next Variable", system-ui, sans-serif';
+
+/** The big screen behind the table, with the question and its answers. */
+export class Board {
+  readonly group = new THREE.Group();
+  private canvas = document.createElement('canvas');
+  private texture: THREE.CanvasTexture;
+  private bar: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private rail: THREE.Mesh;
+  private drawn = '';
+  private grown = 0;
+
+  constructor() {
+    this.canvas.width = PX;
+    this.canvas.height = PY;
+    this.texture = new THREE.CanvasTexture(this.canvas);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.texture.anisotropy = 8;
+    const edge = new THREE.Mesh(
+      new RoundedBoxGeometry(WIDE + 0.4, HIGH + 0.4, 0.3, 4, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x43b3af, emissive: 0x43b3af, emissiveIntensity: 0.35, roughness: 0.4 }),
+    );
+    edge.position.z = -0.2;
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(WIDE, HIGH), new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false }),
+    );
+    const strip = (colour: number) =>
+      new THREE.Mesh(new THREE.PlaneGeometry(1, 0.13), new THREE.MeshBasicMaterial({ color: colour, toneMapped: false }));
+    this.rail = strip(0x1a4a78);
+    this.bar = strip(0x43b3af);
+    this.rail.position.set(0, HIGH / 2 - 2.95, 0.01);
+    this.bar.position.set(0, HIGH / 2 - 2.95, 0.02);
+    this.rail.scale.x = 5;
+    this.group.add(edge, face, this.rail, this.bar);
+    this.group.position.set(0, 2.95, -2.2);
+    this.group.traverse((part) => (part.renderOrder = -2));
+    this.group.visible = false;
+  }
+
+  show(view: BoardView | null, calm: boolean) {
+    this.grown += ((view ? 1 : 0) - this.grown) * (calm ? 1 : 0.16);
+    this.group.visible = this.grown > 0.03;
+    this.group.scale.set(1, Math.max(0.03, this.grown), 1); // switches on like an old television
+    if (!view) return;
+    this.rail.visible = this.bar.visible = view.time !== null;
+    const left = Math.max(0.001, view.time ?? 0);
+    this.bar.scale.x = 5 * left;
+    this.bar.position.x = -2.5 * (1 - left);
+    this.bar.material.color.setHex(left < 0.3 ? 0xebd989 : 0x43b3af);
+    const { time: _, ...words } = view;
+    const key = JSON.stringify(words);
+    if (key === this.drawn) return;
+    this.drawn = key;
+    this.paint(view);
+    this.texture.needsUpdate = true;
+  }
+
+  private paint({ kicker, title, detail, mood, tiles }: BoardView) {
+    const c = this.canvas.getContext('2d')!;
+    c.fillStyle = '#071d36';
+    c.fillRect(0, 0, PX, PY);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#9fc3dc';
+    fit(c, kicker, 40, 700, TEXT);
+    c.fillText(kicker, PX / 2, 48);
+    c.fillStyle = mood === 'good' ? '#ebd989' : mood === 'bad' ? '#bcd3e6' : PAPER;
+    const lines = wrap(c, title, PX - 120, 2, 88);
+    lines.rows.forEach((row, i) => c.fillText(row, PX / 2, 172 + (i - (lines.rows.length - 1) / 2) * lines.size * 1.12));
+    c.fillStyle = PAPER;
+    fit(c, detail, 46, 650, TEXT);
+    c.fillText(detail, PX / 2, 324);
+    const gap = 28;
+    const w = (PX - 80 - gap * 3) / 4;
+    const x0 = (PX - tiles.length * w - (tiles.length - 1) * gap) / 2;
+    tiles.forEach((tile, i) => this.tile(c, tile, x0 + i * (w + gap), 446, w, PY - 446 - 40));
+  }
+
+  private tile(c: CanvasRenderingContext2D, { label, number, tone }: Tile, x: number, y: number, w: number, h: number) {
+    const colour = COLOURS[(number - 1) % COLOURS.length];
+    c.save();
+    c.globalAlpha = tone === 'dim' ? 0.28 : tone === 'wrong' ? 0.5 : 1;
+    c.fillStyle = colour;
+    c.beginPath();
+    c.roundRect(x, y, w, h, 34);
+    c.fill();
+    c.globalAlpha = tone === 'dim' ? 0.5 : 1;
+    if (tone === 'right' || tone === 'chosen') {
+      c.strokeStyle = PAPER;
+      c.lineWidth = 14;
+      c.stroke();
+    }
+    c.fillStyle = NIGHT;
+    drawAnswer(c, label, x + w / 2, y + h / 2 + 14, w - 70);
+    poster(c, 40);
+    c.fillText(tone === 'right' ? '✓' : tone === 'wrong' ? '✗' : String(number), x + 42, y + 44);
+    c.restore();
+  }
+}
+
+function fit(c: CanvasRenderingContext2D, text: string, size: number, weight: number, family: string) {
+  do c.font = `${weight} ${size}px ${family}`;
+  while (c.measureText(text).width > PX - 80 && (size -= 2) > 18);
+}
+
+/** Breaks a title into evenly long lines, as large as fits. */
+function wrap(c: CanvasRenderingContext2D, text: string, width: number, most: number, size: number) {
+  for (; ; size -= 4) {
+    poster(c, size);
+    const total = c.measureText(text).width;
+    const count = Math.ceil(total / width);
+    if (count > most && size > 32) continue;
+    const rows: string[] = [];
+    let row = '';
+    for (const word of text.split(' ')) {
+      const longer = row ? `${row} ${word}` : word;
+      const full = rows.length < count - 1 && row && c.measureText(longer).width > Math.min(width, (total / count) * 1.12);
+      if (full) rows.push(row);
+      row = full ? word : longer;
+    }
+    rows.push(row);
+    if (size <= 32 || rows.every((r) => c.measureText(r).width <= width)) return { rows, size };
+  }
+}

@@ -315,7 +315,7 @@ function apply(states: HandState[], now: number) {
   if (screen === 'warmUp') {
     learned.point += moved;
     learned.slam ||= pressed;
-    learned.sign ||= sign?.name === 'two' && sign.ms >= THUMB_MS;
+    learned.sign ||= sign?.name === 'thumbsUp' && sign.ms >= THUMB_MS;
     if (events.some(dropped)) {
       learned.grab = true;
       setTimeout(() => screen === 'warmUp' && newBlock(), 700);
@@ -458,7 +458,7 @@ function draw() {
     $('.corner .hint').hidden = !hint;
   }
   stage.buzzerUp = screen === 'match' ? scene!.buzzerUp : screen !== 'character';
-  stage.show = screen === 'character' ? 'dressing' : stage.buzzerUp ? 'normal' : 'small';
+  stage.show = screen === 'character' ? 'dressing' : stage.buzzerUp && !world.pads.length ? 'normal' : 'small';
   stage.buzzerLit =
     screen === 'match' ? scene!.buzzerLit
     : screen === 'handTest' ? test!.view.step === 'slams' && test!.view.prompting
@@ -468,6 +468,9 @@ function draw() {
     const again = Object.keys(loadRecords(PACK)).length > 0;
     say({ title: t('begin', lang), detail: t(again ? 'ghostYou' : 'beginHow', lang) });
   }
+  $('.corner').classList.toggle('aside', screen === 'match'); // off the table
+  $('.prompt').classList.toggle('unseen', screen === 'match'); // the big screen says it; this is for screen readers
+  stage.board = screen === 'match' ? scene!.hud(lang, !camera) : null;
   if (screen === 'match') showMatch(scene!);
   if (test) showTest(test);
   if (screen === 'character') stage.render(nowhere, onShow(now), now);

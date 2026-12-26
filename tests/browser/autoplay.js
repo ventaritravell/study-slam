@@ -32,9 +32,11 @@ export async function play(reply = () => key('Digit' + (1 + Math.floor(Math.rand
       if (/Slam when|Slam to steal/.test(now)) {
         await wait(200);
         key('Space');
-      } else if (/Press its number|Fill the frames/.test(now)) {
+      } else if (/Click its button|Fill the frames/.test(now)) {
         await wait(250);
         await reply(now);
+        await wait(100);
+        key('Space'); // sends what is chosen
       } else if (!/Read it|quicker|may steal/.test(now)) {
         await wait(900);
         key('Space');

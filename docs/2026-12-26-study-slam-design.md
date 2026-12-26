@@ -84,8 +84,8 @@ if someone in the room has saved questions; if several have, the host's set is u
 
 ### 4. Match: 8 questions [proposal], about 8 minutes
 1. The question shows on the big screen for reading, then answers appear and buzzers light up together.
-2. First to slam gets 8 seconds to answer (15 for sort questions, which need several moves). Two kinds of question:
-   - **Pick:** grab the right answer block out of 3 or 4 and drop it on your podium, or hold up its number with your fingers.
+2. First to slam gets 12 seconds to answer (15 for sort questions, which need several moves). Two kinds of question:
+   - **Pick:** press one of the four coloured buttons on the table to choose, then the big red one to send. The choice can change until it is sent.
    - **Sort:** put 3 or 4 blocks in the right order (dates, sizes, steps).
 3. Right: +100. Wrong or out of time: no points lost, and the others get one steal attempt
    between them: the fastest buzz answers for +50. If the steal also fails, the question ends.

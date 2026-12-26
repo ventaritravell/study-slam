@@ -2,8 +2,10 @@ import * as THREE from 'three';
 
 const made = new Map<string, THREE.CanvasTexture>();
 const MOST = 80;
-const NIGHT = '#04101f';
-const PAPER = '#fffbe8';
+export const NIGHT = '#04101f';
+export const PAPER = '#fffbe8';
+/** One for each answer, on the screen and on its button. */
+export const COLOURS = ['#43b3af', '#ebd989', '#f27d5f', '#b9a0f4'];
 
 /** Loads the poster font, so the first labels are not drawn in a plain one. */
 export const fontReady = () => document.fonts.load('400 100px "Bowlby One"', '0123456789/%€.,').catch(() => []);
@@ -20,20 +22,7 @@ export function labelTexture(text: string, number: number | undefined, dark: boo
   c.fillStyle = dark ? NIGHT : PAPER;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  const font = (size: number) => (c.font = `400 ${size}px "Bowlby One", Impact, sans-serif`);
-  const fraction = text.match(/^(\d+)\/(\d+)$/);
-  if (fraction) {
-    font(112);
-    c.fillText(fraction[1], 280, 80);
-    c.fillText(fraction[2], 280, 214);
-    const width = Math.max(c.measureText(fraction[1]).width, c.measureText(fraction[2]).width) + 24;
-    c.fillRect(280 - width / 2, 135, width, 13);
-  } else {
-    let size = 150;
-    do font((size -= 6));
-    while (c.measureText(text).width > 400);
-    c.fillText(text, 280, 148);
-  }
+  drawAnswer(c, text, 280, 148, 400);
   if (number !== undefined) {
     c.globalAlpha = 0.9;
     c.beginPath();
@@ -41,7 +30,7 @@ export function labelTexture(text: string, number: number | undefined, dark: boo
     c.fill();
     c.globalAlpha = 1;
     c.fillStyle = dark ? '#ebd989' : '#1c5f6e';
-    font(46);
+    poster(c, 46);
     c.fillText(String(number), 58, 63);
   }
   texture = new THREE.CanvasTexture(canvas);
@@ -55,4 +44,23 @@ export function labelTexture(text: string, number: number | undefined, dark: boo
     made.delete(oldest);
   }
   return texture;
+}
+
+export const poster = (c: CanvasRenderingContext2D, size: number) => (c.font = `400 ${size}px "Bowlby One", Impact, sans-serif`);
+
+/** Writes an answer around a point. Fractions are stacked, as in a maths book. */
+export function drawAnswer(c: CanvasRenderingContext2D, text: string, x: number, y: number, most: number) {
+  const fraction = text.match(/^(\d+)\/(\d+)$/);
+  if (fraction) {
+    poster(c, 112);
+    c.fillText(fraction[1], x, y - 68);
+    c.fillText(fraction[2], x, y + 66);
+    const width = Math.max(c.measureText(fraction[1]).width, c.measureText(fraction[2]).width) + 24;
+    c.fillRect(x - width / 2, y - 13, width, 13);
+    return;
+  }
+  let size = 150;
+  do poster(c, (size -= 6));
+  while (c.measureText(text).width > most && size > 24);
+  c.fillText(text, x, y);
 }

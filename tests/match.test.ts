@@ -82,14 +82,14 @@ describe('a question', () => {
     m.buzz('a', t, t);
     expect(m.view).toMatchObject({ phase: 'read', early: 'a' });
   });
-  it('gives 8 s to pick; running out counts as a miss and loses no points', () => {
+  it('gives 12 s to pick; running out counts as a miss and loses no points', () => {
     until('buzz');
     buzz('a');
     until('answer');
     const from = t;
     until('steal');
-    expect(t - from).toBeGreaterThanOrEqual(7980);
-    expect(t - from).toBeLessThan(8100);
+    expect(t - from).toBeGreaterThanOrEqual(11980);
+    expect(t - from).toBeLessThan(12100);
     expect(m.view.scores.a).toBe(0);
   });
   it('answers from anyone else, or at any other time, do nothing', () => {

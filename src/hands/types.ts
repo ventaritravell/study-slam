@@ -27,6 +27,8 @@ export type HandState = {
   y: number;
   curl: number;
   grabbing: boolean;
+  /** A mouse: it presses things by clicking, not by coming down on them. */
+  clicks?: boolean;
   slam: Slam | null;
   /** How closed each finger is, 0..1: thumb, index, middle, ring, little. */
   fingers: number[];

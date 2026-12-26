@@ -1,26 +1,18 @@
 import type { HandState, Sign, SignName } from '../hands/types';
 import { t as say, type Key, type Lang } from '../i18n';
 import type { Round, Shown } from '../quiz/types';
-import type { Look, StageEvent, World } from '../stage/layout';
+import type { BoardView, Tile } from '../stage/board';
+import type { StageEvent, World } from '../stage/layout';
 import { Ghost } from './ghost';
 import { Match, type Records } from './match';
 
 const ME = 'me';
 const GHOST = 'ghost';
-const SIGN_HOLD_MS = 800;
 const THUMB_HOLD_MS = 500;
 const SORT_SETTLE_MS = 1000;
 const FINGERS: Partial<Record<SignName, number>> = { one: 1, two: 2, three: 3, four: 4 };
 
-export type Hud = {
-  kicker: string;
-  title: string;
-  detail: string;
-  mood: 'ask' | 'good' | 'bad' | 'plain';
-  /** Share of the time left, or null when no clock is shown. */
-  time: number | null;
-  scores: { name: string; points: number; active: boolean }[];
-};
+export type Hud = BoardView & { scores: { name: string; points: number; active: boolean }[] };
 
 /** Puts a match on the stage: which blocks are out, what a hand does to them, and what the page says. */
 export class MatchScene {
@@ -35,6 +27,8 @@ export class MatchScene {
   private paused = 0;
   private fullSince = Infinity;
   private order = '';
+  private padsFor = '';
+  private chosen = 0;
 
   constructor(private world: World, rounds: Round[], ghostRecords: Records) {
     this.match = new Match([{ id: ME, name: ME }, { id: GHOST, name: GHOST, ghost: true }], rounds, 200);
@@ -57,13 +51,13 @@ export class MatchScene {
 
     for (const e of events) {
       if (e.type === 'press') this.press(e.t - this.paused, e.pressedAt === undefined ? undefined : e.pressedAt - this.paused);
-      if (e.type === 'drop' && e.slot && this.myTurn && match.view.task!.kind === 'pick') {
-        match.answer(ME, [optionOf(e.id)], now);
-      }
+      if (e.type === 'choose' && this.myTurn) this.choose(Number(e.id));
     }
-    if (this.myTurn) this.signs(sign);
+    if (this.myTurn) this.keys(sign);
     else if (sign?.name === 'thumbsUp' && this.heldHere(sign.ms) && sign.ms >= THUMB_HOLD_MS) match.skip(ME, now);
     if (this.myTurn && match.view.task!.kind === 'sort') this.checkOrder();
+
+    if (this.myTurn && match.view.task!.kind === 'pick' && now >= match.view.endsAt) this.send(); // what is lit when time runs out counts
 
     this.ghost.update(match, now);
     match.tick(now);
@@ -76,6 +70,7 @@ export class MatchScene {
 
   private press(t: number, pressedAt = t) {
     const v = this.match.view;
+    if (this.myTurn && v.task!.kind === 'pick') return this.send();
     if (v.phase === 'read' || this.match.mayBuzz(ME)) this.match.buzz(ME, pressedAt < v.openedAt ? pressedAt : t, this.now);
     else this.match.skip(ME, this.now);
   }
@@ -85,17 +80,21 @@ export class MatchScene {
     return ms === Infinity || this.now - ms >= this.match.view.openedAt;
   }
 
-  private signs(sign: Sign | null) {
-    const { task, phase, openedAt } = this.match.view;
-    if (task!.kind !== 'pick') return;
-    // Fingers may be up before the turn begins, and count from then. A follow-up has to be read first, so there they start anew.
-    const held = !sign ? 0 : sign.ms === Infinity || phase === 'followup' ? sign.ms : Math.min(sign.ms, this.now - openedAt);
-    const number = sign && this.heldHere(held) ? FINGERS[sign.name] : undefined;
-    const option = number ? task!.options[number - 1] : undefined;
-    for (const [id, block] of this.world.blocks) {
-      block.look.charge = option && optionOf(id) === option.id ? Math.min(1, held / SIGN_HOLD_MS) : 0;
-    }
-    if (option && held >= SIGN_HOLD_MS) this.match.answer(ME, [option.id], this.now);
+  /** Number keys. Fingers held up do not answer: a hand on its way to a button often looks like a number. */
+  private keys(sign: Sign | null) {
+    const number = sign?.ms === Infinity ? FINGERS[sign.name] : undefined;
+    if (number) this.choose(number);
+  }
+
+  /** Lights up an answer. It can change until it is sent. */
+  private choose(number: number) {
+    const { task } = this.match.view;
+    if (task?.kind === 'pick' && task.options[number - 1]) this.chosen = number;
+  }
+
+  private send() {
+    const option = this.match.view.task!.options[this.chosen - 1];
+    if (option) this.match.answer(ME, [option.id], this.now);
   }
 
   /** Accepts a full row once it has been left alone for a moment, or when time is up. */
@@ -116,8 +115,6 @@ export class MatchScene {
     const { world, match } = this;
     const v = match.view;
     const answering = v.phase === 'answer' || v.phase === 'followup';
-    this.buzzerUp = !(answering && this.myTurn);
-    this.buzzerLit = match.mayBuzz(ME);
     world.locked = !(answering && this.myTurn);
 
     // Blocks stay the same objects while the same thing is being asked.
@@ -127,35 +124,54 @@ export class MatchScene {
       world.clear();
       this.order = '';
       this.fullSince = Infinity;
-      if (about) this.putOut(v.task!, about);
+      if (about && v.task!.kind === 'sort') this.putOut(v.task!, about);
     }
-    world.slots = answering && this.myTurn && v.task ? slotsFor(v.task) : [];
+    const [picking, sorting] = ['pick', 'sort'].map((kind) => answering && this.myTurn && v.task?.kind === kind);
+    world.slots = sorting ? slotsFor(v.task!) : [];
+    // The list stays the same object for one choice, so a hand has to be raised again for the next.
+    this.buzzerUp = !sorting;
+    if (!picking) world.pads = [];
+    else if (!world.pads.length || this.padsFor !== about) {
+      this.padsFor = about;
+      this.chosen = 0;
+      world.pads = v.task!.options.map((_, i) => ({ id: String(i + 1), number: i + 1, x: PADS[i], y: 0.82 }));
+    }
+    for (const pad of world.pads) pad.chosen = pad.number === this.chosen;
+    this.buzzerLit = match.mayBuzz(ME) || (picking && this.chosen > 0);
 
     const over = v.phase === 'reveal' || v.phase === 'checked';
     for (const [id, block] of world.blocks) {
       const option = v.task!.options.find((o) => o.id === optionOf(id))!;
       block.look.label = option.label[this.lang];
       if (!(answering && this.myTurn)) {
-        block.look.charge = 0;
         Object.assign(block, block.home, { slot: null, flying: null }); // clear of the buzzer, which comes back up
       }
       if (over) {
         const place = v.task!.right.indexOf(option.id);
         block.look.tone = place >= 0 ? 'right' : 'wrong';
         // A sorted answer is shown in its right order.
-        if (v.task!.kind === 'sort') Object.assign(block, { x: across(place, v.task!.right.length), y: ROW, slot: null });
+        Object.assign(block, { x: across(place, v.task!.right.length), y: ROW, slot: null });
       } else {
-        const missed = v.task!.kind === 'pick' && v.phase !== 'followup' && v.given.includes(option.id);
-        block.look.tone = missed ? 'wrong' : answering && !this.myTurn ? 'dim' : 'plain';
+        block.look.tone = answering && !this.myTurn ? 'dim' : 'plain';
       }
     }
   }
 
   private putOut(task: Shown, about: string) {
     task.options.forEach((o, i) => {
-      const look: Look = { label: o.label[this.lang], number: task.kind === 'pick' ? i + 1 : undefined };
-      this.world.placeBlock(`${about}:${o.id}`, across(i, task.options.length), ROW, look);
+      this.world.placeBlock(`${about}:${o.id}`, across(i, task.options.length), ROW, { label: o.label[this.lang] });
     });
+  }
+
+  /** The answers on the big screen, which come up once the question has been read. */
+  private tiles(lang: Lang): Tile[] {
+    const { phase, task, given } = this.match.view;
+    if (task?.kind !== 'pick' || phase === 'read') return [];
+    const over = phase === 'reveal' || phase === 'checked';
+    return task.options.map(({ id, label }, i) => ({
+      label: label[lang], number: i + 1,
+      tone: over && task.right.includes(id) ? 'right' : phase !== 'followup' && given.includes(id) ? 'wrong' : over ? 'dim' : this.myTurn && i + 1 === this.chosen ? 'chosen' : 'plain',
+    }));
   }
 
   /** `keys`: playing with mouse and keyboard, so the help says that instead of fingers. */
@@ -170,11 +186,12 @@ export class MatchScene {
       detail: '',
       mood: 'ask',
       time: timed ? Math.max(0, (v.endsAt - now) / (v.endsAt - v.openedAt)) : null,
+      tiles: this.tiles(lang),
       scores: match.players.map((p) => ({
         name: say1(p.id === ME ? 'you' : 'ghost'), points: v.scores[p.id], active: v.askedTo === p.id,
       })),
     };
-    const how = say1(v.task?.kind === 'sort' ? 'sortHow' : keys ? 'pickKeys' : 'pickHow');
+    const how = say1(v.task?.kind === 'sort' ? 'sortHow' : this.chosen ? (keys ? 'sendKeys' : 'sendHow') : keys ? 'pickKeys' : 'pickHow');
     if (v.phase === 'read') hud.detail = say1('getReady');
     if (v.phase === 'buzz') hud.detail = say1('slamWhenYouKnow');
     if (v.phase === 'steal') hud.detail = say1(match.mayBuzz(ME) ? 'ghostMissed' : 'youMissed');
@@ -199,11 +216,10 @@ export class MatchScene {
   }
 }
 
+/** The coloured buttons, two on each side of the red one. */
+const PADS = [0.115, 0.285, 0.715, 0.885];
 const ROW = 0.44;
 const across = (i: number, n: number) => 0.5 + (i - (n - 1) / 2) * 0.235;
 const optionOf = (blockId: string) => blockId.split(':')[1];
 
-function slotsFor(task: Shown) {
-  if (task.kind === 'pick') return [{ id: 'answer', x: 0.5, y: 0.75 }];
-  return task.right.map((_, i) => ({ id: 'place' + i, x: across(i, task.right.length), y: 0.75 }));
-}
+const slotsFor = (task: Shown) => task.right.map((_, i) => ({ id: 'place' + i, x: across(i, task.right.length), y: 0.75 }));

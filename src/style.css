@@ -92,3 +92,6 @@ button:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
 .character .actions { margin-top: .3rem; }
 @media (max-width: 720px) { .character { left: 12px; right: 12px; bottom: 12px; top: auto; width: auto; max-height: 58vh; } }
 @media (max-height: 760px) { .character { top: 12px; bottom: 12px; padding: 1rem 1.2rem; gap: .6rem; max-height: calc(100vh - 24px); } .rows { gap: .55rem; } .choice { min-height: 42px; } .swatch, .swatch:hover { width: 44px; height: 44px; } }
+
+.prompt.unseen { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.corner.aside { left: auto; right: 24px; bottom: auto; top: 20px; justify-items: end; }

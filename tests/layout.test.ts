@@ -33,9 +33,9 @@ describe('blocks', () => {
     w.update(hand({ x: 0.6, y: 0.3, grabbing: true }));
     expect(w.blocks.get('a')).toMatchObject({ x: 0.6, y: 0.3 - HOLD_LIFT, held: true });
   });
-  it('a hand already closed does not pick blocks up in passing', () => {
+  it('a hand already closed picks up the block it reaches', () => {
     w.update(hand({ x: 0.6, grabbing: true }));
-    expect(w.update(hand({ x: 0.2, y: 0.4, grabbing: true }))).toEqual([]);
+    expect(w.update(hand({ x: 0.2, y: 0.4, grabbing: true }))).toEqual([{ type: 'grab', id: 'a' }]);
   });
   it('picks the nearest of two blocks', () => {
     w.placeBlock('b', 0.26, 0.4);
