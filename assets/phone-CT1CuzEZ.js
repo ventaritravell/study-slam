@@ -1,4 +1,4 @@
-import{n,t}from"./cameraProblem-CLul4hUj.js";import{r}from"./index-ByHGyGQm.js";import{t as e}from"./phone-BVhqyFP-.js";function i(i,a){document.documentElement.lang=a,document.querySelector(`#stage`).remove();let o=document.querySelector(`#ui`);o.innerHTML=`
+import{n,t}from"./cameraProblem-CLul4hUj.js";import{r}from"./index-BEHJCMLj.js";import{t as e}from"./phone-B8AsmJdb.js";function i(i,a){document.documentElement.lang=a,document.querySelector(`#stage`).remove();let o=document.querySelector(`#ui`);o.innerHTML=`
     <section class="sender">
       <video autoplay playsinline muted hidden></video>
       <div>
