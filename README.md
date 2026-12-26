@@ -17,14 +17,17 @@ Open http://localhost:5190 in Chrome or Edge.
 
 ## Play
 
-Turn on the camera and warm up: your own picture fills the screen with see-through buttons on it, so you learn where to
+The first page has two choices. **Play** is about flags and countries, **Play from my unit** makes a quiz from what you study.
+Then choose the camera or the mouse, or invite a friend.
+
+With the camera, you warm up first: your own picture fills the screen with see-through buttons on it, so you learn where to
 put your hands. Then play eight geography questions (flags, countries, capitals) against a ghost: your own earlier times, or a made-up
 player the first time.
 
-**Make a quiz from what you study**: add a PDF, e-book (EPUB), Word file, slides, text or a photo of a page, or paste your notes.
+**Play from my unit**: add a PDF, e-book (EPUB), Word file, slides, text or a photo of a page, or paste your notes.
 The game writes the questions, you check and change them, and then you play that quiz alone or with friends.
 
-Or choose **Play with friends**: one of you creates a room and sends the invite link, and two to four of you play the same
+**Invite a friend**: one of you creates a room and sends the invite link, and two to four of you play the same
 match, each on your own computer. There is no voice in the game yet, so talk on a call while you play.
 
 | | Camera | Mouse and keys |
@@ -40,7 +43,7 @@ The game is in English and Spanish. Before you start, "Change character" lets yo
 
 `npm test` runs the tests, `npm run check` checks the types, `npm run build` makes the site and `sh scripts/publish.sh` puts it online.
 
-No webcam? **Use my phone as camera** shows a QR code. The phone opens the page, and its video goes straight to the computer
+No webcam? **Use my phone** shows a QR code. The phone opens the page, and its video goes straight to the computer
 (`src/phone.ts`, `src/net/phone.ts`), so both should be on the same wifi. The computer still finds the hands, so an old phone
 will do.
 

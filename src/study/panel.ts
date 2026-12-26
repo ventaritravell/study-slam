@@ -9,11 +9,12 @@ type Step = 'shelf' | 'add' | 'check';
 
 export const PANEL = `
   <div class="shelf">
-    <h2 data-t="quizTitle"></h2>
+    <h2 class="which"></h2>
     <div class="quizzes" role="radiogroup"></div>
     <div class="actions">
       <button class="button" id="quizDone" data-t="ready"></button>
       <button class="button quiet" id="quizNew" data-t="quizNew"></button>
+      <button class="button quiet" id="shelfBack" data-t="back"></button>
     </div>
   </div>
   <div class="add" hidden>
@@ -65,8 +66,8 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', tex
   return el;
 };
 
-/** The page where players turn what they study into a quiz. Everything stays in this browser. `done` is called when they leave. */
-export function studyPanel(root: HTMLElement, done: () => void) {
+/** The page where players turn what they study into a quiz. Everything stays in this browser. `done` is called when a quiz is chosen, `back` when not. */
+export function studyPanel(root: HTMLElement, done: () => void, back: () => void) {
   root.innerHTML = PANEL;
   const $ = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const [text, reply, name, pick, from, to] = [$<HTMLTextAreaElement>('#quizText'), $<HTMLTextAreaElement>('#chatReply'), $<HTMLInputElement>('#quizName'), $<HTMLInputElement>('#quizPick'), $<HTMLSelectElement>('#quizFrom'), $<HTMLSelectElement>('#quizTo')];
@@ -78,6 +79,8 @@ export function studyPanel(root: HTMLElement, done: () => void) {
   /** The quiz on the table. Its drafts may be unfinished; only good ones are saved. */
   let open: Quiz | null = null;
   let wrong: Key | null = null;
+  /** In a room the host may also go back to flags and countries. */
+  let withFlags = false;
   let count = 0;
   let reading = 0; // which file is being read, so a slow one does not replace a newer one
   pick.accept = ACCEPTS;
@@ -101,20 +104,24 @@ export function studyPanel(root: HTMLElement, done: () => void) {
 
   // ---------- Choosing
 
+  function choose(id: string) {
+    chosen = id;
+    saveChosen(id);
+  }
+
   function shelf() {
     const option = (id: string, title: string, about: string, quiz?: Quiz) => {
       const row = make('div', 'quiz');
-      const choose = make('button', 'choose');
-      choose.setAttribute('role', 'radio');
-      choose.ariaChecked = String(chosen === id);
-      choose.append(make('b', '', title), make('span', '', about));
-      choose.onclick = () => {
-        chosen = id;
-        saveChosen(id);
+      const button = make('button', 'choose');
+      button.setAttribute('role', 'radio');
+      button.ariaChecked = String(chosen === id);
+      button.append(make('b', '', title), make('span', '', about));
+      button.onclick = () => {
+        choose(id);
         shelf();
         root.querySelector<HTMLElement>('[aria-checked=true]')?.focus();
       };
-      row.append(choose);
+      row.append(button);
       if (quiz) {
         const edit = make('button', 'button quiet', t('quizEdit', lang));
         edit.ariaLabel = `${t('quizEdit', lang)}: ${title}`;
@@ -123,14 +130,17 @@ export function studyPanel(root: HTMLElement, done: () => void) {
       }
       return row;
     };
-    $('.quizzes').ariaLabel = t('quizTitle', lang);
+    const title = t(withFlags ? 'quizTitle' : 'chooseUnit', lang);
+    $('.shelf .which').textContent = $('.quizzes').ariaLabel = title;
+    $('#quizDone').hidden = !withFlags && !chosen;
     $('.quizzes').replaceChildren(
-      option('', t('quizFlags', lang), t('quizFlagsAbout', lang)),
+      ...(withFlags ? [option('', t('quizFlags', lang), t('quizFlagsAbout', lang))] : []),
       ...quizzes.map((q) => option(q.id, q.name, say('quizCount', { count: q.drafts.length }), q)),
     );
   }
 
   $('#quizDone').onclick = done;
+  $('#shelfBack').onclick = back;
   const start = () => {
     book = null;
     text.value = reply.value = pick.value = '';
@@ -139,7 +149,7 @@ export function studyPanel(root: HTMLElement, done: () => void) {
     show('add');
   };
   $('#quizNew').onclick = start;
-  $('#quizBack').onclick = () => (quizzes.length ? show('shelf') : done());
+  $('#quizBack').onclick = () => (quizzes.length || withFlags ? show('shelf') : back());
 
   // ---------- Adding what you study
 
@@ -328,6 +338,7 @@ export function studyPanel(root: HTMLElement, done: () => void) {
     const known = quizzes.some((q) => q.id === quiz.id);
     const kept = store(known ? quizzes.map((q) => (q.id === quiz.id ? quiz : q)) : [...quizzes, quiz], quiz.id);
     show('shelf');
+    if (kept && !known) return done(); // a new one is made to be played
     if (!kept) $('.quizzes').append(make('p', 'wrong', t('notKept', lang)));
   };
   $('#checkDrop').onclick = () => {
@@ -335,7 +346,8 @@ export function studyPanel(root: HTMLElement, done: () => void) {
     const known = quizzes.some((q) => q.id === id);
     if (known && !confirm(say('checkSure', { name: open!.name }))) return;
     if (known) store(quizzes.filter((q) => q.id !== id), chosen === id ? '' : chosen);
-    show('shelf');
+    if (quizzes.length || withFlags) show('shelf');
+    else start();
   };
 
   return {
@@ -344,7 +356,13 @@ export function studyPanel(root: HTMLElement, done: () => void) {
       return quizzes.find((q) => q.id === chosen) ?? null;
     },
     /** Straight to making one for whoever has none yet. */
-    open: () => (quizzes.length ? show('shelf') : start()),
+    open(flagsToo: boolean) {
+      withFlags = flagsToo;
+      if (!flagsToo && !chosen && quizzes.length) choose(quizzes[quizzes.length - 1].id);
+      if (quizzes.length || flagsToo) show('shelf');
+      else start();
+    },
+    choose,
     setLang(next: Lang) {
       lang = next;
       about();

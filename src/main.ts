@@ -41,16 +41,27 @@ $('#ui').innerHTML = `
   <section class="welcome">
     <h1><span>Study</span><span>Slam</span></h1>
     <p class="tagline" data-t="tagline"></p>
-    <p data-t="cameraWhy"></p>
-    <p class="light" data-t="goodLight"></p>
+    <p class="problem" role="alert" hidden></p>
+    <div class="start">
+      <button class="go" id="play"><b data-t="play"></b><span data-t="quizFlags"></span></button>
+      <button class="go" id="playUnit"><b data-t="playUnit"></b><span data-t="playUnitHow"></span></button>
+    </div>
+  </section>
+  <section class="welcome setup" hidden>
+    <h2 data-t="chooseInput"></h2>
+    <div class="playing"><span class="which"></span></div>
     <p class="problem" role="alert" hidden></p>
     <div class="actions">
       <button class="button" id="camera" data-t="useCamera"></button>
       <button class="button" id="phone" data-t="usePhone"></button>
       <button class="button quiet" id="mouse" data-t="useMouse"></button>
-      <button class="button quiet" id="friends" data-t="friends"></button>
     </div>
-    <div class="playing"><span class="which"></span><button class="button quiet" id="myQuiz" data-t="myQuiz"></button></div>
+    <p class="light" data-t="goodLight"></p>
+    <p class="safe" data-t="cameraWhy"></p>
+    <div class="actions">
+      <button class="button quiet" id="friends" data-t="inviteFriend"></button>
+      <button class="button quiet" id="setupBack" data-t="back"></button>
+    </div>
   </section>
   <section class="welcome phone" hidden>
     <h2 data-t="phoneTitlePc"></h2>
@@ -150,10 +161,12 @@ $('#ui').innerHTML = `
     </div>
   </div></section>`;
 
-type Screen = 'welcome' | 'friends' | 'room' | 'phone' | 'study' | 'character' | 'warmUp' | 'lobby' | 'match' | 'end' | 'handTest' | 'tested';
+type Screen = 'welcome' | 'setup' | 'friends' | 'room' | 'phone' | 'study' | 'character' | 'warmUp' | 'lobby' | 'match' | 'end' | 'handTest' | 'tested';
 
 /** The hand test is a tool for checking a camera, not part of the game: open the page with ?handtest. */
 const offersTest = new URLSearchParams(location.search).has('handtest');
+/** Pages before a match, with nothing on the table. */
+const PAGES: Screen[] = ['welcome', 'setup', 'friends', 'room', 'phone', 'study'];
 let screen: Screen = 'welcome';
 let lang: Lang = navigator.language.startsWith('es') ? 'es' : 'en';
 let problem: Key | null = null;
@@ -178,6 +191,8 @@ let roomCode = '';
 /** Hangs up the line to the introduction service. */
 let hangUp = () => {};
 let connecting = false;
+/** Whether this computer has a camera. Unknown counts as yes. */
+let hasCamera = true;
 /** The code a phone uses to become the camera. It stays the same, so a phone can come back. */
 let phoneCode = '';
 /** The phone that is the camera now. */
@@ -190,8 +205,8 @@ const looks = new Map<string, Character>();
 const study = studyPanel($('.study'), () => {
   if (room instanceof HostRoom) room.quiz = quizName();
   if (room) goToRoom();
-  else go('welcome');
-});
+  else go('setup');
+}, () => (room ? goToRoom() : go('welcome')));
 /** What a match is about. Flags and countries go by '', because each player reads that in their own language. */
 const quizName = () => study.quiz?.name ?? '';
 const pack = () => (study.quiz ? `mine:${study.quiz.id}` : PACK);
@@ -221,6 +236,7 @@ function translate() {
     el.hidden = !problem;
     el.textContent = problem && t(problem, lang);
   });
+  showInputs();
   if (starting) $('#camera').textContent = $('#roomCamera').textContent = t('loading', lang);
   if (scene) scene.lang = lang;
   panel.setLang(lang);
@@ -249,7 +265,7 @@ function openStage() {
     return new Stage($('#stage'));
   } catch (error) {
     problem = 'noGraphics';
-    $('.welcome .actions').hidden = true;
+    $('.start').hidden = true;
     translate();
     throw error;
   }
@@ -278,6 +294,7 @@ function go(to: Screen) {
   screen = to;
   const on = (selector: string, ...screens: Screen[]) => ($(selector).hidden = !screens.includes(to));
   on('.welcome', 'welcome');
+  on('.setup', 'setup');
   on('.friends', 'friends');
   on('.room', 'room');
   on('.phone', 'phone');
@@ -300,7 +317,10 @@ function go(to: Screen) {
   $('#switch').dataset.t = camera ? 'useMouse' : 'useCamera';
   $('#switch').textContent = t(camera ? 'useMouse' : 'useCamera', lang);
   $('#test').hidden = !offersTest || (to !== 'warmUp' && to !== 'lobby');
-  $('.corner').hidden = !camera || ['welcome', 'friends', 'room', 'phone', 'study'].includes(to);
+  $('.corner').hidden = !camera || PAGES.includes(to);
+  if (to === 'setup') void findCamera();
+  // An interrupted match only needs a camera or a mouse to go on.
+  $('#friends').hidden = $('#setupBack').hidden = scene !== null;
   sound.quiet(to === 'match');
   room?.setReady(canPlay() && ['room', 'match', 'end'].includes(to));
   showQuiz();
@@ -331,10 +351,49 @@ function begin() {
 }
 
 $('#dress').onclick = () => go('character');
-$('#myQuiz').onclick = $('#roomQuiz').onclick = () => {
-  study.open();
+$('#play').onclick = () => {
+  study.choose('');
+  go('setup');
+};
+$('#playUnit').onclick = () => {
+  study.open(false);
   go('study');
 };
+$('#roomQuiz').onclick = () => {
+  study.open(true);
+  go('study');
+};
+$('#setupBack').onclick = goHome;
+
+/** The first page, to choose what to play. */
+function goHome() {
+  scene = null;
+  problem = null;
+  go('welcome');
+  translate();
+}
+
+async function findCamera() {
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    hasCamera = devices.some((d) => d.kind === 'videoinput');
+  } catch {
+    hasCamera = true;
+  }
+  showInputs();
+}
+
+/** Without a camera on the computer, the phone takes its place. */
+function showInputs() {
+  const on = camera !== null;
+  for (const [cameraId, phoneId] of [['#camera', '#phone'], ['#roomCamera', '#roomPhone']]) {
+    $(cameraId).hidden = !hasCamera && !on;
+    $(phoneId).hidden = on;
+    $(phoneId).classList.toggle('quiet', hasCamera);
+    $(phoneId).textContent = t(hasCamera ? 'noCamera' : 'usePhone', lang);
+    if (!starting) $(cameraId).textContent = t(on ? 'playCamera' : 'useCamera', lang);
+  }
+}
 
 function warmUp() {
   test = null;
@@ -379,7 +438,7 @@ $('#skip').onclick = () => {
 };
 $('#rematch').onclick = startMatch;
 $('#practice').onclick = warmUp;
-$('#leave').onclick = () => (together() ? leaveRoom() : warmUp());
+$('#leave').onclick = () => (together() ? leaveRoom() : screen === 'handTest' ? warmUp() : goHome());
 
 /** Whether the match on the stage is one with friends. */
 const together = () => scene !== null && !scene.match.players.some((p) => p.ghost);
@@ -567,11 +626,12 @@ $('#friends').onclick = () => {
 $('#back').onclick = () => {
   problem = null;
   translate();
-  go('welcome');
+  go('setup');
 };
 $('#leaveRoom').onclick = leaveRoom;
 $('#startRoom').onclick = startTogether;
 $('#toRoom').onclick = () => {
+  if (!together()) return goHome();
   scene = null;
   if (room) goToRoom();
   else leaveRoom();
@@ -648,7 +708,7 @@ addEventListener('hashchange', invited);
 
 $('#switch').onclick = () => {
   if (camera) return $('#mouse').click();
-  go('welcome');
+  go('setup');
   $('#camera').click();
 };
 
@@ -664,7 +724,7 @@ $('#mouse').onclick = () => {
   begin();
 };
 
-$('#camera').onclick = () => useCamera();
+$('#camera').onclick = () => (camera ? begin() : void useCamera());
 
 /** Starts following hands, with the webcam or with a phone that has just connected. */
 async function useCamera(from: Phone | null = null) {
@@ -677,7 +737,7 @@ async function useCamera(from: Phone | null = null) {
   if (!starting) return; // the player chose the mouse meanwhile
   const mine = (starting = new CameraInput(from?.stream));
   try {
-    await mine.start((frame) => apply(tracker.update(frame), frame.t), () => backToWelcome(from ? 'phoneStopped' : 'stopped'));
+    await mine.start((frame) => apply(tracker.update(frame), frame.t), () => backToSetup(from ? 'phoneStopped' : 'stopped'));
     if (starting !== mine) return; // the player chose the mouse meanwhile
     starting = null;
     camera = mine;
@@ -691,7 +751,7 @@ async function useCamera(from: Phone | null = null) {
     if (starting !== mine) return;
     starting = null;
     console.warn('Camera did not start:', error);
-    backToWelcome(from ? 'phoneFailed' : cameraProblem(error));
+    backToSetup(from ? 'phoneFailed' : cameraProblem(error));
   } finally {
     if (!starting) button.disabled = false;
   }
@@ -707,7 +767,7 @@ $('#phone').onclick = $('#roomPhone').onclick = async () => {
     phoneCode = (await waitForPhone(arrives)).code;
     showPhone();
   } catch {
-    if (screen === 'phone') backToWelcome('noConnection');
+    if (screen === 'phone') backToSetup('noConnection');
   }
 };
 $('#phoneBack').onclick = () => {
@@ -716,7 +776,7 @@ $('#phoneBack').onclick = () => {
   $<HTMLButtonElement>('#camera').disabled = false;
   letGoOfPhone();
   if (room && !scene) goToRoom();
-  else go('welcome');
+  else go('setup');
   translate();
 };
 
@@ -731,7 +791,7 @@ function arrives(next: Phone) {
     camera?.stop();
     starting = null;
     $<HTMLButtonElement>('#camera').disabled = false;
-    backToWelcome('phoneStopped');
+    backToSetup('phoneStopped');
   };
   void useCamera(next);
 }
@@ -752,7 +812,7 @@ function showPhone() {
 }
 
 /** A match in progress is kept, and goes on once there is a camera or a mouse again. */
-function backToWelcome(why: Key) {
+function backToSetup(why: Key) {
   camera?.video.remove();
   camera = null;
   letGoOfPhone();
@@ -767,7 +827,7 @@ function backToWelcome(why: Key) {
   hands = hands.map((hand) => ({ ...hand, visible: false, grabbing: false, slam: null, sign: null }));
   hands.forEach((hand, i) => world.update(hand, i));
   problem = why;
-  go('welcome'); // first, because the end screen has nothing to show any more
+  go('setup'); // first, because the end screen has nothing to show any more
   translate();
 }
 
@@ -779,7 +839,7 @@ const clock = () => Math.max(latest, performance.now() - 200);
 function apply(states: HandState[], now: number) {
   latest = now;
   hands = states;
-  if (['welcome', 'friends', 'room', 'phone', 'study', 'character'].includes(screen)) return;
+  if (screen === 'character' || PAGES.includes(screen)) return;
   const events = states.flatMap((state, i) => {
     const mine = world.update(state, i, now);
     stage.react(mine, state.slam !== null, performance.now(), i);
@@ -892,8 +952,7 @@ function showEnd() {
   scoreList($('#end .final'), scores.map((s) => ({ ...s, active: how !== 'draw' && s === winners[0] })));
   $('#end h3').hidden = cutShort && !scene!.match.missed(scene!.me).length;
   $('#rematch').hidden = !mayRematch();
-  $('#toRoom').hidden = !together();
-  $('#toRoom').textContent = t(room ? 'toRoom' : 'back', lang);
+  $('#toRoom').textContent = t(room ? 'toRoom' : together() ? 'back' : 'playOther', lang);
   write($('#end .again'), mayRematch() ? t('rematchHow', lang) : cutShort || !room ? t('hostGone', lang) : t('waitHost', lang).replace('{name}', () => room!.members[0]?.name ?? ''));
   const missed = scene!.match.missed(scene!.me);
   write($('#end h3'), t(missed.length ? 'toReview' : 'allRight', lang));
@@ -990,7 +1049,7 @@ function draw() {
   if (test) showTest(test);
   stage.invite(cast());
   stage.me = scene?.me ?? 'me';
-  stage.cast = screen === 'character' ? 'dressing' : ['welcome', 'friends', 'room', 'phone', 'study'].includes(screen) ? 'aside' : 'match';
+  stage.cast = screen === 'character' ? 'dressing' : PAGES.includes(screen) ? 'aside' : 'match';
   if (stage.cast !== 'match') {
     stage.did(room?.me ?? 'me', { hands: onShow(now), hits: [], pads: 0, chosen: 0, blocks: [] }, now);
     stage.buzzerUp = false;

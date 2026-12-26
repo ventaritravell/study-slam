@@ -36,6 +36,15 @@ button:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
 .actions { display: flex; flex-wrap: wrap; gap: .8rem; }
 .problem { color: var(--night); background: var(--sand); border-radius: 12px; padding: .8em 1em; }
 
+.setup h2 { max-width: min(9em, 60vw); } /* clear of the character */
+/* The first page: two ways to play */
+.start { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: .6rem; pointer-events: auto; }
+.go { display: grid; gap: .3rem; align-content: center; min-width: 230px; padding: 1.3rem 1.7rem; border: 0; border-radius: 18px; text-align: left; font: 700 1rem/1.25 var(--text); color: var(--night); background: var(--sand); cursor: pointer; }
+.go b { font: 400 clamp(1.5rem, 2.6vw, 2.1rem)/1.05 var(--poster); }
+.go + .go { background: var(--teal); }
+.go:hover { filter: brightness(1.1); }
+@media (min-width: 721px) { .start { max-width: calc(86vw - 230px); } }
+
 /* The quiz to play, and making your own */
 .playing { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; font-weight: 700; }
 .playing .which { padding: .5em .9em; border-radius: 12px; background: #0c2a49e6; border-left: 8px solid var(--teal); }
@@ -76,9 +85,9 @@ button:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
 .drafts details > label, .drafts details > button { display: block; margin: .7em 1em 0; }
 
 /* Playing with friends */
-.friends, .room, .phone, .study { gap: .9rem; overflow: auto; pointer-events: auto; background: linear-gradient(90deg, #04101ff7 42%, #04101f22 88%); }
-.friends h2, .room h2, .phone h2, .study h2 { margin: 0; font: 400 clamp(2rem, 4.6vw, 3.6rem)/1.02 var(--poster); color: var(--sand); }
-.friends p, .room p, .phone p { max-width: 48ch; }
+.setup, .friends, .room, .phone, .study { gap: .9rem; overflow: auto; pointer-events: auto; background: linear-gradient(90deg, #04101ff7 42%, #04101f22 88%); }
+.setup h2, .friends h2, .room h2, .phone h2, .study h2 { margin: 0; font: 400 clamp(2rem, 4.6vw, 3.6rem)/1.02 var(--poster); color: var(--sand); }
+.setup p, .friends p, .room p, .phone p { max-width: 48ch; }
 .safe { font-size: 1rem; color: #c6d8e6; }
 .friends form { display: grid; gap: .4rem; justify-items: start; }
 .friends label { font-weight: 700; }
