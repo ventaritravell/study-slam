@@ -2,6 +2,7 @@ import { REAL } from './realHands';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BothHands, clearestSign } from '../src/hands/both';
 import { NO_HAND, type Hand, type HandState } from '../src/hands/types';
+import { landmarks, poseFromCurls } from '../src/hands/pose';
 import { FRAME, fakeHand, frame } from './fakeHand';
 
 let both: BothHands;
@@ -90,5 +91,53 @@ describe('signs of real hands, as the game sees them', () => {
     const hands = hold([REAL.fist, 20], [REAL.thumbsUp, 20]);
     expect(hands[0].grabbing).toBe(true);
     expect(clearestSign(hands)).toBeNull();
+  });
+});
+
+describe('which arm is which', () => {
+  /** A hand whose fingers say it is the other one: open hands look nearly the same from both sides. */
+  const hand = (x: number, left: boolean, y = 0.4) => ({ ...at(x, y), world: landmarks({ ...poseFromCurls([0.5, 0.5, 0.5, 0.5, 0.5]), left }) });
+  const sides = () => [...now].sort((a, b) => a.x - b.x).map((h) => h.pose!.left);
+  const hold = (ms: number, ...hands: Hand[]) => {
+    for (let i = 0; i < ms / FRAME; i++) step(...hands);
+  };
+  it('two raised arms never cross, whatever the fingers seem to say', () => {
+    step(hand(0.3, false), hand(0.7, true));
+    expect(sides()).toEqual([true, false]);
+    hold(2000, hand(0.3, false), hand(0.7, true));
+    expect(sides()).toEqual([true, false]);
+  });
+  it('crossing them for real is shown, but does not stay by mistake', () => {
+    hold(500, hand(0.35, true, 0.35), hand(0.65, false, 0.6));
+    for (let i = 0; i <= 10; i++) step(hand(0.35 + i * 0.03, true, 0.35), hand(0.65 - i * 0.03, false, 0.6));
+    expect(sides()).toEqual([false, true]);
+    hold(1500, hand(0.65, true, 0.35), hand(0.35, false, 0.6));
+    expect(sides()).toEqual([true, false]);
+  });
+  it('an arm keeps its side when the other one goes down', () => {
+    hold(500, hand(0.3, false), hand(0.7, true));
+    hold(600, at(0.3));
+    expect(now.find((h) => h.visible)!.pose!.left).toBe(true);
+  });
+  it('after lowering one hand, raising the other does not take over its side', () => {
+    for (const [first, then] of [[0.3, 0.7], [0.7, 0.3]]) {
+      both = new BothHands();
+      hold(500, hand(0.3, true), hand(0.7, false));
+      hold(500, hand(first, first < 0.5));
+      step();
+      hold(150);
+      hold(1500, hand(then, then < 0.5));
+      expect(now.find((h) => h.visible)!.pose!.left).toBe(then < 0.5);
+      hold(500);
+      hold(1500, hand(first, first < 0.5));
+      expect(now.find((h) => h.visible)!.pose!.left).toBe(first < 0.5);
+    }
+  });
+  it('one open hand believes the camera about which one it is', () => {
+    for (const side of [-1, 1]) {
+      both = new BothHands();
+      hold(700, { ...at(0.5), side });
+      expect(now.find((h) => h.visible)!.pose!.left).toBe(side < 0);
+    }
   });
 });

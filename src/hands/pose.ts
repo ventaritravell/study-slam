@@ -43,10 +43,11 @@ export class HandPoser {
   private side = 0;
   private left = false;
 
-  update(world: Point[]): HandPose {
+  /** `hint`: what is known about the side from elsewhere, as in Hand. Open fingers say very little about it. */
+  update(world: Point[], hint = 0): HandPose {
     const seen = read(world, false);
     const fold = seen.raw.reduce((sum, [, , middle, tip]) => sum + clamp(middle + tip, [-1, 1]), 0);
-    this.side = clamp(this.side * 0.95 + fold, [-6, 6]);
+    this.side = clamp(Number.isFinite(hint) ? this.side * 0.95 + fold + hint * 0.5 : hint, [-6, 6]);
     if (Math.abs(this.side) > (this.side < 0 === this.left ? 0 : 3)) this.left = this.side < 0;
     const { raw, ...pose } = this.left ? read(world, true) : seen;
     return pose;

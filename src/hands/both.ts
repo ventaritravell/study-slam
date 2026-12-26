@@ -4,6 +4,7 @@ import type { Hand, HandFrame, HandState, Sign } from './types';
 const SAME_HAND = 0.6; // palms closer than this, in hand lengths, are one hand seen twice
 const TOO_SMALL = 0.45; // compared with the largest hand: probably somebody further away
 const TOO_FAR = 6; // hand lengths a hand can jump between pictures and still be itself
+const CROSSED_MS = 1000; // arms that seem crossed for longer than this were probably mixed up
 
 type Seen = { hand: Hand; x: number; y: number; length: number };
 type Place = { tracker: GestureTracker; last: Seen | null; seenAt: number };
@@ -12,14 +13,36 @@ type Place = { tracker: GestureTracker; last: Seen | null; seenAt: number };
 export class BothHands {
   private places: Place[] = [0, 1].map(() => ({ tracker: new GestureTracker(), last: null, seenAt: -Infinity }));
 
+  /** Which place is the left hand, once both have been in view. */
+  private left: 0 | 1 | null = null;
+  private crossedAt = Infinity;
+
   update({ t, aspect, hands }: HandFrame): HandState[] {
     const seen = this.sort(hands.map((hand) => ({ hand, ...palm(hand.image, aspect), length: palmLength(hand.image, aspect) })));
     const given = this.assign(seen, t);
+    this.tellApart(given, t);
     return this.places.map((place, i) => {
       const mine = given[i];
+      // A hand on its own remembers its side, and can still be corrected by what the camera sees.
+      const side = !given[0] || !given[1] ? mine?.hand.side : i === this.left ? -Infinity : Infinity;
       if (mine) Object.assign(place, { last: mine, seenAt: t });
-      return place.tracker.update({ t, aspect, hands: mine ? [mine.hand] : [] });
+      return place.tracker.update({ t, aspect, hands: mine ? [{ ...mine.hand, side }] : [] });
     });
+  }
+
+  /** With two hands in view, the one on the left is the left hand. They may cross for a moment, and are still themselves. */
+  private tellApart([a, b]: (Seen | undefined)[], t: number) {
+    if (!a || !b) {
+      // A hand that turns up alone may be either one, whoever had its place before.
+      const lost = this.places.map(({ seenAt }) => t - seenAt >= LOST_MS);
+      if ((a && lost[0]) || (b && lost[1])) this.left = null;
+      this.crossedAt = Infinity;
+      return;
+    }
+    const leftmost = a.x < b.x ? 0 : 1;
+    if (leftmost === this.left) this.crossedAt = Infinity;
+    else this.crossedAt = Math.min(this.crossedAt, t);
+    if (this.left === null || t - this.crossedAt >= CROSSED_MS) this.left = leftmost;
   }
 
   /** Largest first, without doubles or far-away people, two at most. */

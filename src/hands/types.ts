@@ -3,7 +3,12 @@ import type { HandPose } from './pose';
 export type Point = { x: number; y: number; z: number };
 
 /** 21 landmarks. `image` is mirrored like a mirror, 0..1, y down. `world` is in real-life proportions. */
-export type Hand = { image: Point[]; world: Point[] };
+export type Hand = {
+  image: Point[];
+  world: Point[];
+  /** Which hand it seems to be: below 0 a left one, above 0 a right one, 1 being quite sure. Infinite when it is known. */
+  side?: number;
+};
 
 /** `t` is when the camera captured the picture, in ms. `aspect` is picture width / height. */
 export type HandFrame = { t: number; aspect: number; hands: Hand[] };

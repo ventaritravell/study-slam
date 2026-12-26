@@ -106,7 +106,7 @@ export class GestureTracker {
     this.state.visible = true;
     this.state.x = this.smoothX.filter(reachX(at.x / aspect), t);
     this.state.y = this.smoothY.filter(reachY(at.y), t);
-    this.state.pose = this.poser.update(hand.world);
+    this.state.pose = this.poser.update(hand.world, hand.side);
     this.state.fingers = fingerCurls(hand.world);
     const sign = readSign(hand.image, this.state.fingers, this.size);
     this.grab(this.state.fingers, sign === 'thumbsUp');
