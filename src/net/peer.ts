@@ -23,7 +23,7 @@ export class RoomError extends Error {
  * PeerJS introduces two computers to each other by room code. From then on the game talks directly between them.
  * Its free relay helps when a network blocks that.
  */
-async function connect(id?: string): Promise<Peer> {
+export async function meet(id?: string): Promise<Peer> {
   const { Peer } = await import('peerjs');
   const peer = id ? new Peer(id, { debug: 0 }) : new Peer({ debug: 0 });
   await within(new Promise<void>((done, fail) => {
@@ -33,16 +33,20 @@ async function connect(id?: string): Promise<Peer> {
   return peer;
 }
 
+/** Losing the introduction service does not touch those who are connected already. Come back for the next one. */
+export function stay(peer: Peer) {
+  peer.on('disconnected', () => setTimeout(() => !peer.destroyed && peer.disconnected && peer.reconnect(), 1500));
+  peer.on('error', (error) => console.warn('Room:', error.type));
+}
+
 /** Opens a room. `arrive` is called with a line to each friend who comes in. */
 export async function openRoom(arrive: (link: Link) => void): Promise<{ code: string; close(): void }> {
   for (let tries = 0; ; tries++) {
     const code = newCode();
     try {
-      const peer = await connect(PREFIX + code);
+      const peer = await meet(PREFIX + code);
       peer.on('connection', (line) => line.on('open', () => arrive(linkOver(line))));
-      // Losing the introduction service does not touch friends who are in already. Come back for the next one.
-      peer.on('disconnected', () => setTimeout(() => !peer.destroyed && peer.disconnected && peer.reconnect(), 1500));
-      peer.on('error', (error) => console.warn('Room:', error.type));
+      stay(peer);
       return { code, close: () => peer.destroy() };
     } catch (error) {
       if ((error as { type?: string }).type !== 'unavailable-id' || tries > 3) throw new RoomError('noConnection');
@@ -52,7 +56,7 @@ export async function openRoom(arrive: (link: Link) => void): Promise<{ code: st
 
 export async function joinRoom(code: string): Promise<{ link: Link; close(): void }> {
   try {
-    const peer = await connect();
+    const peer = await meet();
     const line = peer.connect(PREFIX + code, { reliable: true });
     await within(new Promise<void>((done, fail) => {
       line.once('open', () => done());
@@ -67,7 +71,7 @@ export async function joinRoom(code: string): Promise<{ link: Link; close(): voi
 }
 
 /** Waits for a while, and tidies up if it fails. */
-async function within(what: Promise<void>, peer: Peer) {
+export async function within(what: Promise<void>, peer: Peer) {
   let timer: ReturnType<typeof setTimeout>;
   try {
     await Promise.race([what, new Promise((_, fail) => (timer = setTimeout(() => fail(new Error('took too long')), WAIT_MS)))]);

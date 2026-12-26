@@ -10,9 +10,12 @@ import { NO_HAND, type HandState } from './hands/types';
 import { t, type Key, type Lang } from './i18n';
 import type { CameraInput } from './input/camera';
 import { cameraProblem } from './input/cameraProblem';
+import { drawQr } from './qr';
 import { MouseInput } from './input/mouse';
 import { loadRecords, saveRecords } from './match/ghost';
 import { MatchScene, PLAYER_COLOURS, alone, keyNumber, type Score } from './match/scene';
+import type { Phone } from './net/phone';
+import { phoneLink, readPhoneLink } from './net/phoneLink';
 import { RoomError, joinRoom, openRoom, tidyCode } from './net/peer';
 import { FriendRoom, HostRoom, tidyName, type Room, type RoomEvents } from './net/room';
 import { FLAGS, GEOGRAPHY } from './quiz/geography';
@@ -39,9 +42,20 @@ $('#ui').innerHTML = `
     <p class="problem" role="alert" hidden></p>
     <div class="actions">
       <button class="button" id="camera" data-t="useCamera"></button>
+      <button class="button" id="phone" data-t="usePhone"></button>
       <button class="button quiet" id="mouse" data-t="useMouse"></button>
       <button class="button quiet" id="friends" data-t="friends"></button>
     </div>
+  </section>
+  <section class="welcome phone" hidden>
+    <h2 data-t="phoneTitlePc"></h2>
+    <div class="scan">
+      <canvas id="qr" role="img"></canvas>
+      <ol><li data-t="phoneStep1"></li><li data-t="phoneStep2"></li><li data-t="phoneStep3"></li></ol>
+    </div>
+    <p class="waiting" aria-live="polite"></p>
+    <p class="safe" data-t="phoneSafe"></p>
+    <div class="actions"><button class="button quiet" id="phoneBack" data-t="back"></button></div>
   </section>
   <section class="welcome friends" hidden>
     <h2 data-t="friends"></h2>
@@ -68,6 +82,7 @@ $('#ui').innerHTML = `
     <p class="waiting" aria-live="polite"></p>
     <div class="actions choosing">
       <button class="button" id="roomCamera" data-t="useCamera"></button>
+      <button class="button" id="roomPhone" data-t="usePhone"></button>
       <button class="button quiet" id="roomMouse" data-t="useMouse"></button>
     </div>
     <div class="actions">
@@ -126,7 +141,7 @@ $('#ui').innerHTML = `
     </div>
   </div></section>`;
 
-type Screen = 'welcome' | 'friends' | 'room' | 'character' | 'warmUp' | 'lobby' | 'match' | 'end' | 'handTest' | 'tested';
+type Screen = 'welcome' | 'friends' | 'room' | 'phone' | 'character' | 'warmUp' | 'lobby' | 'match' | 'end' | 'handTest' | 'tested';
 
 /** The hand test is a tool for checking a camera, not part of the game: open the page with ?handtest. */
 const offersTest = new URLSearchParams(location.search).has('handtest');
@@ -154,6 +169,10 @@ let roomCode = '';
 /** Hangs up the line to the introduction service. */
 let hangUp = () => {};
 let connecting = false;
+/** The code a phone uses to become the camera. It stays the same, so a phone can come back. */
+let phoneCode = '';
+/** The phone that is the camera now. */
+let phone: Phone | null = null;
 /** The room closed while playing: the end screen says so. */
 let cutShort = false;
 const guide = new CameraGuide($('.picture'));
@@ -184,6 +203,7 @@ function translate() {
   $('#music').textContent = t(sound.on ? 'musicOn' : 'musicOff', lang);
   if (screen === 'end' && scene) showEnd();
   showRoom();
+  showPhone();
 }
 translate();
 go('welcome');
@@ -228,6 +248,7 @@ function go(to: Screen) {
   on('.welcome', 'welcome');
   on('.friends', 'friends');
   on('.room', 'room');
+  on('.phone', 'phone');
   on('.character', 'character');
   on('#dress', 'welcome'); // never during the game
   on('.prompt', 'warmUp', 'lobby', 'match', 'handTest');
@@ -246,7 +267,7 @@ function go(to: Screen) {
   $('#switch').dataset.t = camera ? 'useMouse' : 'useCamera';
   $('#switch').textContent = t(camera ? 'useMouse' : 'useCamera', lang);
   $('#test').hidden = !offersTest || (to !== 'warmUp' && to !== 'lobby');
-  $('.corner').hidden = !camera || ['welcome', 'friends', 'room'].includes(to);
+  $('.corner').hidden = !camera || ['welcome', 'friends', 'room', 'phone'].includes(to);
   sound.quiet(to === 'match');
   room?.setReady(canPlay() && ['room', 'match', 'end'].includes(to));
   showRoom();
@@ -471,7 +492,7 @@ $('#copy').onclick = async () => {
     await navigator.clipboard.writeText(link);
     $('#copy').textContent = t('copied', lang);
   } catch {
-    $('.waiting').textContent = link; // to copy by hand
+    $('.room .waiting').textContent = link; // to copy by hand
   }
 };
 
@@ -499,7 +520,7 @@ function showRoom() {
   $('#practise').hidden = !canPlay();
   $('#startRoom').hidden = !room.host || !canPlay();
   $<HTMLButtonElement>('#startRoom').disabled = !room.canStart;
-  $('.waiting').textContent =
+  $('.room .waiting').textContent =
     !canPlay() ? t('chooseInput', lang)
     : room.members.length < 2 ? t('waitFriends', lang)
     : !room.members.every((m) => m.ready) ? t('waitReady', lang)
@@ -521,6 +542,7 @@ try {
 }
 /** An invite link carries the code after a #, which browsers never send to a server. */
 function invited() {
+  if (readPhoneLink(location.hash)) return location.reload(); // from now on this page is a camera
   const code = tidyCode(location.hash);
   if (!code || room || scene) return;
   $<HTMLInputElement>('#code').value = code;
@@ -543,11 +565,15 @@ $('#mouse').onclick = () => {
   camera?.stop();
   camera?.video.remove();
   camera = null;
+  letGoOfPhone();
   mouse ??= new MouseInput(window, stage.toStage);
   begin();
 };
 
-$('#camera').onclick = async () => {
+$('#camera').onclick = () => useCamera();
+
+/** Starts following hands, with the webcam or with a phone that has just connected. */
+async function useCamera(from: Phone | null = null) {
   const button = $<HTMLButtonElement>('#camera');
   button.disabled = true;
   starting = 'loading';
@@ -555,29 +581,87 @@ $('#camera').onclick = async () => {
   translate();
   const { CameraInput } = await import('./input/camera');
   if (!starting) return; // the player chose the mouse meanwhile
-  const mine = (starting = new CameraInput());
+  const mine = (starting = new CameraInput(from?.stream));
   try {
-    await mine.start((frame) => apply(tracker.update(frame), frame.t), () => backToWelcome('stopped'));
+    await mine.start((frame) => apply(tracker.update(frame), frame.t), () => backToWelcome(from ? 'phoneStopped' : 'stopped'));
     if (starting !== mine) return; // the player chose the mouse meanwhile
     starting = null;
     camera = mine;
-    $('.picture').prepend(camera.video);
-    $('.picture').style.setProperty('--shape', String(camera.video.videoWidth / camera.video.videoHeight));
+    const { video } = camera;
+    $('.picture').prepend(video);
+    const shape = () => $('.picture').style.setProperty('--shape', String(video.videoWidth / video.videoHeight));
+    shape();
+    video.onresize = shape; // a phone can be turned
     begin();
   } catch (error) {
     if (starting !== mine) return;
     starting = null;
     console.warn('Camera did not start:', error);
-    backToWelcome(cameraProblem(error));
+    backToWelcome(from ? 'phoneFailed' : cameraProblem(error));
   } finally {
     if (!starting) button.disabled = false;
   }
+}
+
+$('#phone').onclick = $('#roomPhone').onclick = async () => {
+  problem = null;
+  translate();
+  go('phone');
+  if (phoneCode) return showPhone();
+  try {
+    const { waitForPhone } = await import('./net/phone');
+    phoneCode = (await waitForPhone(arrives)).code;
+    showPhone();
+  } catch {
+    if (screen === 'phone') backToWelcome('noConnection');
+  }
 };
+$('#phoneBack').onclick = () => {
+  if (starting && starting !== 'loading') starting.stop();
+  starting = null;
+  $<HTMLButtonElement>('#camera').disabled = false;
+  letGoOfPhone();
+  if (room && !scene) goToRoom();
+  else go('welcome');
+  translate();
+};
+
+/** Only while the code is on the screen, and only one phone. */
+function arrives(next: Phone) {
+  if (screen !== 'phone' || phone) return next.close();
+  phone = next;
+  next.onClose = () => {
+    if (phone !== next) return;
+    phone = null;
+    if (starting && starting !== 'loading') starting.stop();
+    camera?.stop();
+    starting = null;
+    $<HTMLButtonElement>('#camera').disabled = false;
+    backToWelcome('phoneStopped');
+  };
+  void useCamera(next);
+}
+
+function letGoOfPhone() {
+  const old = phone;
+  phone = null;
+  old?.close();
+}
+
+function showPhone() {
+  if (phoneCode) drawQr($<HTMLCanvasElement>('#qr'), phoneLink(location.origin + location.pathname, phoneCode, lang));
+  $('#qr').ariaLabel = t('phoneTitlePc', lang);
+  $('#qr').style.visibility = phoneCode ? 'visible' : 'hidden';
+  // Phones allow the camera only on a safe web address, and cannot open one that exists only on this computer.
+  const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+  $('.phone .waiting').textContent = t(phone ? 'loading' : !phoneCode ? 'connecting' : local ? 'phoneLocal' : 'phoneWaiting', lang);
+}
 
 /** A match in progress is kept, and goes on once there is a camera or a mouse again. */
 function backToWelcome(why: Key) {
   camera?.video.remove();
   camera = null;
+  letGoOfPhone();
   test = null;
   if (screen === 'end') scene = null;
   if (room && !scene) {
@@ -601,7 +685,7 @@ const clock = () => Math.max(latest, performance.now() - 200);
 function apply(states: HandState[], now: number) {
   latest = now;
   hands = states;
-  if (['welcome', 'friends', 'room', 'character'].includes(screen)) return;
+  if (['welcome', 'friends', 'room', 'phone', 'character'].includes(screen)) return;
   const events = states.flatMap((state, i) => {
     const mine = world.update(state, i, now);
     stage.react(mine, state.slam !== null, performance.now(), i);

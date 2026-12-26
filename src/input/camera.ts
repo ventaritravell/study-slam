@@ -6,7 +6,7 @@ import type { HandFrame, Point } from '../hands/types';
 const MODEL =
   'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 
-/** Follows hands through the webcam. Pictures are read on this computer and go nowhere else. */
+/** Follows hands through the webcam, or a phone's camera. Pictures are read on this computer and go nowhere else. */
 export class CameraInput {
   readonly video = document.createElement('video');
   /** Hand pictures per second and the time each one takes, for the hand test. */
@@ -18,10 +18,13 @@ export class CameraInput {
   private pictureAt = 0;
   private watch = 0;
 
+  /** `phone`: the picture a phone is sending, instead of the webcam. */
+  constructor(private phone?: MediaStream) {}
+
   /** `onLost` is called once if the camera stops sending pictures while playing. */
   async start(onFrame: (frame: HandFrame) => void, onLost: () => void) {
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      this.stream = this.phone ?? await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60 }, facingMode: 'user' },
       });
@@ -29,7 +32,7 @@ export class CameraInput {
       this.video.srcObject = this.stream;
       this.video.muted = true;
       this.video.playsInline = true;
-      await this.video.play();
+      await inTime(this.video.play(), 20000);
       this.tracker = await inTime(loadTracker(), 45000);
       if (this.stopped) return this.stop();
       // The first picture is slow while the graphics card warms up; do it before play starts.
@@ -64,7 +67,9 @@ export class CameraInput {
       if (this.stopped || !this.tracker) return;
       this.next(onFrame); // first, so one bad picture cannot end the game
       // Time of the picture itself, so a slow computer does not make a player look slow.
-      const captured = info.captureTime ?? now;
+      // A phone has another clock, so a time that makes no sense is not used.
+      const age = now - (info.captureTime ?? now);
+      const captured = age >= 0 && age < 500 ? now - age : now;
       const t = Math.max(captured, this.lastT + 1);
       const began = performance.now();
       this.pictureAt = began;

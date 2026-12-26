@@ -35,6 +35,10 @@ The game is in English and Spanish. Before you start, "Change character" lets yo
 
 `npm test` runs the tests, `npm run check` checks the types, `npm run build` makes the site.
 
+No webcam? **Use my phone as camera** shows a QR code. The phone opens the page, and its video goes straight to the computer
+(`src/phone.ts`, `src/net/phone.ts`), or encrypted through PeerJS's free relay if the network blocks that. The computer still
+finds the hands, so an old phone will do.
+
 ## How the hand controls work
 
 1. **Seeing the hand** (`src/input/camera.ts`): Google's MediaPipe finds 21 points on your hand in each webcam picture. This
@@ -77,5 +81,5 @@ Built with Claude Code (Anthropic), which wrote the code, tests and design docum
 
 Music: "Kid Games Music Comedy Situation Soundtrack Play Arcade" by chakong, chosen by the owner, who also chose the two button sounds.
 
-Three.js (MIT), PeerJS (MIT), MediaPipe Tasks Vision (Apache 2.0), Vite and Vitest (MIT), fonts Bowlby One and Atkinson Hyperlegible Next
+Three.js (MIT), PeerJS (MIT), qrcode-generator (MIT), MediaPipe Tasks Vision (Apache 2.0), Vite and Vitest (MIT), fonts Bowlby One and Atkinson Hyperlegible Next
 (SIL Open Font License).
