@@ -107,11 +107,15 @@ describe('which arm is which', () => {
     hold(2000, hand(0.3, false), hand(0.7, true));
     expect(sides()).toEqual([true, false]);
   });
-  it('crossing them for real is shown, but does not stay by mistake', () => {
-    hold(500, hand(0.35, true, 0.35), hand(0.65, false, 0.6));
-    for (let i = 0; i <= 10; i++) step(hand(0.35 + i * 0.03, true, 0.35), hand(0.65 - i * 0.03, false, 0.6));
+  it('arms that are really crossed are shown crossed, for as long as the camera is sure', () => {
+    const sure = (h: Hand, side: number) => ({ ...h, side });
+    hold(2000, sure(hand(0.65, true, 0.35), -0.95), sure(hand(0.35, false, 0.6), 0.95));
     expect(sides()).toEqual([false, true]);
-    hold(1500, hand(0.65, true, 0.35), hand(0.35, false, 0.6));
+    step(sure(hand(0.65, true, 0.35), 0.6), sure(hand(0.35, false, 0.6), 0.95)); // one doubtful picture
+    expect(sides()).toEqual([false, true]);
+  });
+  it('when the camera calls both the same hand, their places decide', () => {
+    hold(500, { ...at(0.3), side: 0.95 }, { ...at(0.7), side: 0.95 });
     expect(sides()).toEqual([true, false]);
   });
   it('an arm keeps its side when the other one goes down', () => {

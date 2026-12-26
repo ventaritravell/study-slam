@@ -9,7 +9,6 @@ import { NO_HAND, type HandState } from './hands/types';
 import { t, type Key, type Lang } from './i18n';
 import type { CameraInput } from './input/camera';
 import { cameraProblem } from './input/cameraProblem';
-import { Dwell } from './input/dwell';
 import { MouseInput } from './input/mouse';
 import { loadRecords, saveRecords } from './match/ghost';
 import { MatchScene } from './match/scene';
@@ -39,14 +38,13 @@ $('#ui').innerHTML = `
   </section>
   <section class="character" hidden>
     <h2 data-t="character"></h2>
-    <p class="how"></p>
+    <p class="how" data-t="characterHow"></p>
     <div class="rows"></div>
     <div class="actions">
       <button class="button" id="ready" data-t="ready"></button>
       <button class="button quiet" id="surprise" data-t="surprise"></button>
     </div>
   </section>
-  <i class="pointer" aria-hidden="true" hidden></i>
   <ul class="scores" hidden></ul>
   <section class="prompt" aria-live="polite" hidden>
     <p class="kicker"></p><h2></h2><p class="detail"></p>
@@ -103,12 +101,9 @@ let endedAt = 0;
 let test: GoNoGo | null = null;
 let testBlockRound = -1;
 let nextBlock = 0;
-/** Where to go back to after choosing a character. */
-let dressedFrom: Screen = 'welcome';
-/** Hands have nothing to grab while choosing a character; a match that was interrupted keeps its blocks. */
+/** An empty stage to choose a character on. A match that was interrupted keeps its blocks. */
 const nowhere = new World();
 nowhere.slots = [];
-const dwell = new Dwell<HTMLElement>();
 const learned = { point: 0, grab: false, slam: false, sign: false };
 
 /** Where practice blocks appear: spread over the left and the top, never on top of the ring. */
@@ -121,10 +116,7 @@ const panel = characterPanel(
     stage.wear(look);
     saveCharacter(look);
   },
-  () => {
-    if (dressedFrom === 'welcome') go('welcome');
-    else warmUp();
-  },
+  () => go('welcome'),
 );
 
 function translate() {
@@ -135,7 +127,6 @@ function translate() {
   if (starting) $('#camera').textContent = t('loading', lang);
   if (scene) scene.lang = lang;
   panel.setLang(lang);
-  write($('.character .how'), t(camera ? 'characterHow' : 'characterMouse', lang));
   if (screen === 'end') showEnd();
 }
 translate();
@@ -171,7 +162,7 @@ function go(to: Screen) {
   const on = (selector: string, ...screens: Screen[]) => ($(selector).hidden = !screens.includes(to));
   on('.welcome', 'welcome');
   on('.character', 'character');
-  on('#dress', 'welcome', 'warmUp', 'lobby');
+  on('#dress', 'welcome'); // never during the game
   on('.prompt', 'warmUp', 'lobby', 'match', 'handTest');
   on('.scores', 'match');
   // A panel that is open carries the language button along with its own buttons.
@@ -186,7 +177,6 @@ function go(to: Screen) {
   $('#switch').dataset.t = camera ? 'useMouse' : 'useCamera';
   $('#switch').textContent = t(camera ? 'useMouse' : 'useCamera', lang);
   $('#test').hidden = !offersTest || (to !== 'warmUp' && to !== 'lobby');
-  $('.pointer').hidden = true;
   $('.corner').hidden = !camera || to === 'welcome';
   dropFocus();
 }
@@ -211,11 +201,7 @@ function begin() {
   else warmUp();
 }
 
-$('#dress').onclick = () => {
-  dressedFrom = screen;
-  translate();
-  go('character');
-};
+$('#dress').onclick = () => go('character');
 
 function warmUp() {
   test = null;
@@ -314,19 +300,16 @@ function apply(states: HandState[], now: number) {
   const moved = states.reduce((sum, s, i) => sum + (s.visible && hands[i].visible ? Math.hypot(s.x - hands[i].x, s.y - hands[i].y) : 0), 0);
   latest = now;
   hands = states;
-  if (screen === 'welcome') return;
+  if (screen === 'welcome' || screen === 'character') return;
   const events = states.flatMap((state, i) => {
-    const mine = (screen === 'character' ? nowhere : world).update(state, i);
+    const mine = world.update(state, i);
     stage.react(mine, state.slam !== null, performance.now(), i);
     return mine;
   });
   const pressed = events.some((e) => e.type === 'press');
   const sign = clearestSign(states);
 
-  if (camera && (screen === 'character' || screen === 'warmUp' || screen === 'lobby')) point(states, now);
-  if (screen === 'character') {
-    if (sign?.name === 'thumbsUp' && sign.ms >= THUMB_MS) $('#ready').click();
-  } else if (screen === 'warmUp') {
+  if (screen === 'warmUp') {
     learned.point += moved;
     learned.slam ||= pressed;
     learned.sign ||= sign?.name === 'two' && sign.ms >= THUMB_MS;
@@ -348,48 +331,6 @@ function apply(states: HandState[], now: number) {
     if ((pressed || thumb) && now - endedAt > REMATCH_AFTER_MS) startMatch();
   }
   test?.update(now, events, states.some((s) => s.slam), states.some((s) => s.visible));
-}
-const EDGE = 44;
-/**
- * Where a hand points on the page. Its reach covers the whole page, because buttons lie outside the stage on wide
- * screens, and stops a little inside the edge, so an arm at full stretch still lands on a button in the corner.
- */
-const onPage = ({ x, y }: HandState) => ({ x: EDGE + x * (innerWidth - 2 * EDGE), y: EDGE + y * (innerHeight - 2 * EDGE) });
-
-/** On a short screen the panel scrolls when a hand is near its top or bottom. */
-function scrollPanel(states: HandState[]) {
-  const panel = $('.character');
-  if (panel.hidden || panel.scrollHeight <= panel.clientHeight) return;
-  const box = panel.getBoundingClientRect();
-  const hand = states.filter((s) => s.visible).map(onPage).find(({ x }) => x > box.left && x < box.right);
-  if (!hand) return;
-  const at = (hand.y - box.top) / box.height;
-  panel.scrollTop += at < 0.15 ? -8 : at > 0.85 ? 8 : 0;
-}
-
-/** With the camera, holding a hand over a button presses it. */
-function point(states: HandState[], now: number) {
-  type Aim = { button: HTMLElement | null; x: number; y: number };
-  let over: Aim | null = null;
-  for (const state of states) {
-    if (!state.visible || state.sign?.name === 'thumbsUp') continue;
-    const { x, y } = onPage(state);
-    const button = document.elementFromPoint(x, y)?.closest<HTMLElement>('.character button, .mine button') ?? null;
-    // While dressing, the ring always shows where you point, because the drawn hand stands aside.
-    if (!button && screen !== 'character') continue;
-    if (!over || (button && (!over.button || button === dwell.target))) over = { button, x, y };
-  }
-  scrollPanel(states);
-  const chosen = dwell.update(over?.button ?? null, now);
-  const dot = $('.pointer');
-  dot.hidden = !over;
-  if (over) {
-    dot.style.translate = `${over.x}px ${over.y}px`;
-    dot.style.setProperty('--done', String(dwell.progress));
-  }
-  document.querySelector('.aimed')?.classList.remove('aimed');
-  over?.button?.classList.add('aimed');
-  chosen?.click();
 }
 const dropped = (e: StageEvent) => e.type === 'drop' && e.slot !== null;
 
@@ -493,9 +434,8 @@ function showTest(run: GoNoGo) {
   });
 }
 
-/** While dressing there is always a hand to look at, even before the camera sees one. */
+/** A waving hand to try things on. */
 function onShow(now: number): HandState[] {
-  if (camera && hands.some((h) => h.visible)) return hands;
   const wave = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : now / 900;
   const fingers = [0, 1, 2, 3, 4].map((f) => 0.16 + 0.16 * Math.sin(wave - f * 0.5));
   return [{ ...NO_HAND, visible: true, x: 0.42, y: 0.42, fingers }, NO_HAND];

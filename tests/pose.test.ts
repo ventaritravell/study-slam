@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Euler, Quaternion } from 'three';
+import { Euler, Quaternion, Vector3 } from 'three';
 import { HandPoser, landmarks, poseFromCurls, type HandPose } from '../src/hands/pose';
 
 const turned = (x: number, y: number, z: number) => new Quaternion().setFromEuler(new Euler(x, y, z)).toArray() as HandPose['palm'];
@@ -54,4 +54,26 @@ it('without a camera, closing a finger bends all its joints', () => {
   const point = poseFromCurls([1, 0, 1, 1, 1]);
   expect(point.fingers[0]).toEqual(open.fingers[0]);
   for (const f of [1, 2, 3]) for (const j of [1, 2, 3]) expect(point.fingers[f][j]).toBeGreaterThan(open.fingers[f][j] + 0.5);
+});
+
+describe('against a real player', () => {
+  // Hands raised, palms to the camera, as in the owner's screenshot. The camera's own picture is not mirrored:
+  // the left hand is on its right side, with the thumb towards the middle, which is towards smaller x.
+  const raised = (thumb: 1 | -1) => {
+    const p = [{ x: 0, y: 0, z: 0 }];
+    for (let j = 1; j <= 4; j++) p.push({ x: thumb * 0.02 * j, y: -0.015 * j, z: -0.004 * j });
+    for (let f = 0; f < 4; f++)
+      for (let j = 0; j < 4; j++) p.push({ x: thumb * (0.025 - 0.017 * f), y: -0.09 - 0.025 * j, z: -0.004 * j * j }); // bent a little towards the palm
+    return p;
+  };
+  it.each([['left', -1, true], ['right', 1, false]] as const)('a raised %s hand is that hand, with the thumb inwards', (_, thumb, left) => {
+    const pose = settle(raised(thumb));
+    expect(pose.left).toBe(left);
+    const drawn = new Vector3(...pose.thumb[2]).applyQuaternion(new Quaternion(...pose.palm));
+    if (pose.left) drawn.x *= -1;
+    // On the screen, as in a mirror, the left hand is on the left and its thumb points right.
+    expect(Math.sign(drawn.x)).toBe(-thumb);
+    // The player looks at the back of the hand.
+    expect(new Vector3(0, 0, 1).applyQuaternion(new Quaternion(...pose.palm)).z).toBeGreaterThan(0.8);
+  });
 });

@@ -86,10 +86,9 @@ export class CameraInput {
   }
 }
 
-/** The tracker expects a mirrored picture and gets a plain one, so what it calls left is a right hand. */
 function sideOf(guess?: { categoryName: string; score: number }) {
   if (!guess) return 0;
-  return (guess.categoryName === 'Left' ? 1 : -1) * guess.score;
+  return (guess.categoryName === 'Left' ? -1 : 1) * guess.score;
 }
 
 /** Gives up on a download that hangs. */

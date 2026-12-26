@@ -23,9 +23,8 @@ player the first time.
 | Buzz | Slam your hand down | Space |
 | Answer | Hold up 1 to 4 fingers, or carry the block into the frame | Keys 1 to 4, or drag |
 | Go on | Thumbs up | Enter |
-| Pick clothes and objects | Hold your hand over a button | Click |
 
-The game is in English and Spanish. "Change character" lets you pick a hand, a glove, clothes and an object.
+The game is in English and Spanish. Before you start, "Change character" lets you pick a hand, a glove, clothes and an object.
 
 `npm test` runs the tests, `npm run check` checks the types, `npm run build` makes the site.
 

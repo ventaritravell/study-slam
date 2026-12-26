@@ -85,13 +85,10 @@ button:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
 .rows { display: grid; gap: .9rem; }
 .choices { display: flex; flex-wrap: wrap; gap: .55rem; }
 .choice { min-height: 48px; padding: .5em .95em; border: 0; border-radius: 12px; font: 700 1rem/1.15 var(--text); color: var(--paper); background: #1a4a78; cursor: pointer; }
-.choice:hover, .choice.aimed { background: #24639c; }
+.choice:hover { background: #24639c; }
 .choice[aria-pressed=true] { background: var(--sand); color: var(--night); }
-.swatch, .swatch:hover, .swatch.aimed { width: 52px; height: 52px; padding: 0; border-radius: 50%; background: var(--colour); box-shadow: inset 0 0 0 2px #f3efdc55; }
+.swatch, .swatch:hover { width: 52px; height: 52px; padding: 0; border-radius: 50%; background: var(--colour); box-shadow: inset 0 0 0 2px #f3efdc55; }
 .swatch[aria-pressed=true] { background: var(--colour); box-shadow: 0 0 0 4px #0c2a49, 0 0 0 8px var(--sand); }
-.aimed { outline: 3px solid var(--paper); outline-offset: 3px; }
-.swatch[aria-pressed=true].aimed { outline-offset: 10px; }
 .character .actions { margin-top: .3rem; }
-.pointer { position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; border-radius: 50%; z-index: 3; background: radial-gradient(circle, var(--paper) 0 6px, #04101f 7px 9px, transparent 10px), conic-gradient(var(--teal) calc(var(--done, 0) * 360deg), #04101fb3 0); -webkit-mask: radial-gradient(circle, #000 0 10px, transparent 11px 17px, #000 18px); mask: radial-gradient(circle, #000 0 10px, transparent 11px 17px, #000 18px); }
 @media (max-width: 720px) { .character { left: 12px; right: 12px; bottom: 12px; top: auto; width: auto; max-height: 58vh; } }
-@media (max-height: 760px) { .character { top: 12px; bottom: 12px; padding: 1rem 1.2rem; gap: .6rem; max-height: calc(100vh - 24px); } .rows { gap: .55rem; } .choice { min-height: 42px; } .swatch, .swatch:hover, .swatch.aimed { width: 44px; height: 44px; } }
+@media (max-height: 760px) { .character { top: 12px; bottom: 12px; padding: 1rem 1.2rem; gap: .6rem; max-height: calc(100vh - 24px); } .rows { gap: .55rem; } .choice { min-height: 42px; } .swatch, .swatch:hover { width: 44px; height: 44px; } }

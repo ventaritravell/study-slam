@@ -39,10 +39,10 @@
 - [x] Each finger tracked on its own; the glove copies them. Signs: 1, 2, 3, 4 fingers and thumbs up, held for a moment. Pointing with one finger must not count as a fist
 
 ### Task 0b: Hands that move like yours (asked for by the owner on December 26)
-**Files:** `src/hands/pose.ts`, `src/hands/both.ts`, `src/stage/handShape.ts`, `src/stage/realHand.ts`, `src/character.ts`, `src/characterPanel.ts`, `src/input/dwell.ts`; tests of the same names
+**Files:** `src/hands/pose.ts`, `src/hands/both.ts`, `src/stage/handShape.ts`, `src/stage/realHand.ts`, `src/character.ts`, `src/characterPanel.ts`; tests of the same names
 - [x] Every finger joint and the wrist follow the camera. Both hands and arms, each on its own
 - [x] Cartoon hand after the owner's two pictures, with a glove and without
-- [x] Choose your character: hand, colour, clothes, object. Picked by holding a hand over a button; remembered on this computer
+- [x] Choose your character: hand, colour, clothes, object. Opened by a button on the first screen only; remembered on this computer
 
 ### Task 1: Rules
 **Files:** `src/match/match.ts`, `src/match/ghost.ts`, `src/quiz/types.ts`, `src/quiz/prepare.ts`; tests `tests/match.test.ts`, `tests/ghost.test.ts`

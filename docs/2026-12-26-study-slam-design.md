@@ -73,7 +73,7 @@ Learn three moves on practice objects. This also checks light and distance.
 | Signs | Hold up 1 to 4 fingers, or a thumbs up, for a moment | Picks that answer; thumbs up continues |
 
 Both hands play, each on its own (changed December 26 at the owner's request). "Change character", under the
-language button, opens an optional screen: cartoon hand with or without a glove, colour, clothes and an object. The arm is drawn from the player's shoulder position
+language button on the first screen only, opens an optional screen: cartoon hand with or without a glove, colour, clothes and an object. The arm is drawn from the player's shoulder position
 on the stage to the tracked hand; a separate body-tracking model is not used **[proposal]**, for speed.
 
 ### 3. Vote

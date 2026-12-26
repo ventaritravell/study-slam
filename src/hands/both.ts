@@ -4,7 +4,7 @@ import type { Hand, HandFrame, HandState, Sign } from './types';
 const SAME_HAND = 0.6; // palms closer than this, in hand lengths, are one hand seen twice
 const TOO_SMALL = 0.45; // compared with the largest hand: probably somebody further away
 const TOO_FAR = 6; // hand lengths a hand can jump between pictures and still be itself
-const CROSSED_MS = 1000; // arms that seem crossed for longer than this were probably mixed up
+const SURE = 0.8; // how certain the camera must be about left and right
 
 type Seen = { hand: Hand; x: number; y: number; length: number };
 type Place = { tracker: GestureTracker; last: Seen | null; seenAt: number };
@@ -15,7 +15,6 @@ export class BothHands {
 
   /** Which place is the left hand, once both have been in view. */
   private left: 0 | 1 | null = null;
-  private crossedAt = Infinity;
 
   update({ t, aspect, hands }: HandFrame): HandState[] {
     const seen = this.sort(hands.map((hand) => ({ hand, ...palm(hand.image, aspect), length: palmLength(hand.image, aspect) })));
@@ -30,19 +29,17 @@ export class BothHands {
     });
   }
 
-  /** With two hands in view, the one on the left is the left hand. They may cross for a moment, and are still themselves. */
+  /** With two hands in view, one is the left and one the right. If the camera cannot say which, the one on the left is the left. */
   private tellApart([a, b]: (Seen | undefined)[], t: number) {
     if (!a || !b) {
       // A hand that turns up alone may be either one, whoever had its place before.
       const lost = this.places.map(({ seenAt }) => t - seenAt >= LOST_MS);
       if ((a && lost[0]) || (b && lost[1])) this.left = null;
-      this.crossedAt = Infinity;
       return;
     }
-    const leftmost = a.x < b.x ? 0 : 1;
-    if (leftmost === this.left) this.crossedAt = Infinity;
-    else this.crossedAt = Math.min(this.crossedAt, t);
-    if (this.left === null || t - this.crossedAt >= CROSSED_MS) this.left = leftmost;
+    const [sideA, sideB] = [a.hand.side ?? 0, b.hand.side ?? 0];
+    if (sideA * sideB < 0 && Math.min(Math.abs(sideA), Math.abs(sideB)) >= SURE) this.left = sideA < 0 ? 0 : 1;
+    else this.left ??= a.x < b.x ? 0 : 1;
   }
 
   /** Largest first, without doubles or far-away people, two at most. */

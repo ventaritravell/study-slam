@@ -59,8 +59,9 @@ export class HandPoser {
 }
 
 function read(world: Point[], left: boolean): HandPose & { raw: number[][] } {
-  // The camera looks from beyond the screen: nearer to it is further from the player, who sees the back of the hand.
-  const p = world.map(({ x, y, z }) => new Vector3(left ? -x : x, -y, z));
+  // The camera looks from beyond the screen: nearer to it is further from the player, who sees the back of the hand,
+  // and its right is the player's left. A left hand is then mirrored once more, to be read like a right one.
+  const p = world.map(({ x, y, z }) => new Vector3(left ? x : -x, -y, z));
   const up = direction(p[0], p[9], Y);
   const back = p[17].clone().sub(p[5]).cross(up);
   if (back.lengthSq() < 1e-12) back.copy(Z);
@@ -129,6 +130,6 @@ export function landmarks({ left, palm, fingers, thumb }: HandPose): Point[] {
   const turnPalm = new Quaternion(...palm);
   return points.map((v) => {
     v.applyQuaternion(turnPalm).multiplyScalar(0.09);
-    return { x: left ? -v.x : v.x, y: -v.y, z: v.z };
+    return { x: left ? v.x : -v.x, y: -v.y, z: v.z };
   });
 }
