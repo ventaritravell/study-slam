@@ -11,6 +11,7 @@ const settle = (points: ReturnType<typeof landmarks>, poser = new HandPoser()) =
 /** A hand with every joint at its own angle. */
 const mixed: HandPose = {
   left: false,
+  touch: [0, 0, 0, 0],
   palm: turned(0.3, -0.5, 0.2),
   fingers: [[-0.2, 0.1, 0.2, 0.1], [0, 0.9, 1.2, 0.6], [0.1, 1.3, 1.5, 0.9], [0.3, 0.3, 0.5, 0.3]],
   thumb: poseFromCurls([0.5, 0, 0, 0, 0]).thumb,

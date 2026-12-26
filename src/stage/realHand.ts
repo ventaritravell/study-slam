@@ -4,6 +4,7 @@ import { CHOICES, DEFAULT, type Character } from '../character';
 import { jointTurns, poseFromCurls, type HandPose } from '../hands/pose';
 import type { HandState } from '../hands/types';
 import { FINGER, FINGER_CHAINS, REST_SPREADS, REST_THUMB, THUMB, THUMB_CHAIN, sculptHand } from './handShape';
+import { meet } from './touch';
 
 const SCALE = 1.26; // stage units from wrist to middle knuckle
 const FOLLOW = 0.55; // share of the way to the newest camera picture, each time we draw
@@ -48,6 +49,7 @@ export class RealHand {
   private palm = new THREE.Quaternion();
   private angles: number[][];
   private thumb: THREE.Vector3[];
+  private touch = [0, 0, 0, 0];
   private left: boolean;
 
   /** `side`: 1 for the arm that comes in from the right, -1 from the left, until the camera knows better. */
@@ -233,12 +235,15 @@ export class RealHand {
     if (real) this.left = pose.left;
     pose.fingers.forEach((want, f) => want.forEach((v, j) => (this.angles[f][j] += (v - this.angles[f][j]) * k)));
     pose.thumb.forEach((want, j) => this.thumb[j].lerp(new THREE.Vector3(...want), k).normalize());
+    pose.touch.forEach((want, f) => (this.touch[f] += ((want < 0.02 ? 0 : want) - this.touch[f]) * k));
     // Without a camera the hand leans back a little, as a raised hand does.
     const palm = real ? new THREE.Quaternion(...pose.palm) : new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.12, 0.25, 0.12));
     this.palm.slerp(palm, k);
   }
 
   private bend() {
+    const touch = this.touch.map((t) => (t < 0.02 ? 0 : t));
+    const { fingers, thumb } = meet({ fingers: this.angles, thumb: this.thumb.map((d) => d.toArray()), touch });
     const chain = (first: number, turns: THREE.Quaternion[]) => {
       let before = new THREE.Quaternion();
       turns.forEach((turn, j) => {
@@ -246,12 +251,12 @@ export class RealHand {
         before = turn;
       });
     };
-    this.angles.forEach((angles, f) => {
+    fingers.forEach((angles, f) => {
       const rest = new THREE.Quaternion().setFromAxisAngle(Z, REST_SPREADS[f]);
       const total = new THREE.Quaternion();
       chain(FINGER(f), jointTurns(angles).map((turn) => total.multiply(turn).clone().multiply(rest)));
     });
-    chain(THUMB, this.thumb.map((d, j) => new THREE.Quaternion().setFromUnitVectors(REST_THUMB[j], d)));
+    chain(THUMB, thumb.map((d, j) => new THREE.Quaternion().setFromUnitVectors(REST_THUMB[j], new THREE.Vector3(...d))));
   }
 
   private place(at: THREE.Vector3, punch: number) {

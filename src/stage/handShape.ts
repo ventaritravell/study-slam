@@ -7,9 +7,9 @@ import { Vector3 } from 'three';
 
 /** A cartoon hand: wide palm, short round fingers. Only the angles come from the real hand, so any proportions work. */
 const KNUCKLES = [new Vector3(-0.43, 0.82, 0), new Vector3(-0.13, 0.92, 0.03), new Vector3(0.18, 0.88, 0.02), new Vector3(0.46, 0.74, -0.03)];
-const FINGER_BONES = [[0.36, 0.23, 0.22], [0.39, 0.25, 0.23], [0.36, 0.23, 0.22], [0.29, 0.19, 0.19]];
+export const FINGER_BONES = [[0.36, 0.23, 0.22], [0.39, 0.25, 0.23], [0.36, 0.23, 0.22], [0.29, 0.19, 0.19]];
 const WRIST_TO_THUMB = new Vector3(-0.24, 0.2, -0.07);
-const THUMB_BONES = [0.44, 0.3, 0.26];
+export const THUMB_BONES = [0.44, 0.3, 0.26];
 
 /** The way the fingers point while the hand is being sculpted: spread, so they do not melt into each other. */
 export const REST_SPREADS = [-0.3, -0.09, 0.14, 0.4];
@@ -19,8 +19,8 @@ export const REST_THUMB = [[-0.68, 0.7, -0.2], [-0.52, 0.84, -0.14], [-0.44, 0.8
 export const THUMB = 2;
 export const FINGER = (f: number) => 5 + f * 3;
 
-const FINGER_RADII = [[0.155, 0.158, 0.155, 0.146], [0.158, 0.162, 0.158, 0.149], [0.155, 0.158, 0.154, 0.144], [0.14, 0.142, 0.138, 0.128]];
-const THUMB_RADII = [0.23, 0.185, 0.175, 0.162];
+export const FINGER_RADII = [[0.155, 0.158, 0.155, 0.146], [0.158, 0.162, 0.158, 0.149], [0.155, 0.158, 0.154, 0.144], [0.14, 0.142, 0.138, 0.128]];
+export const THUMB_RADII = [0.23, 0.185, 0.175, 0.162];
 
 type Capsule = { a: Vector3; b: Vector3; ra: number; rb: number };
 type Chain = { joints: Vector3[]; parts: Capsule[] };

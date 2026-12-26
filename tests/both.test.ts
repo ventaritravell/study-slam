@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { BothHands, clearestSign } from '../src/hands/both';
 import { NO_HAND, type Hand, type HandState } from '../src/hands/types';
 import { landmarks, poseFromCurls } from '../src/hands/pose';
-import { FRAME, fakeHand, frame } from './fakeHand';
+import { ASPECT, FRAME, fakeHand, frame } from './fakeHand';
 
 let both: BothHands;
 let t: number;
@@ -96,7 +96,11 @@ describe('signs of real hands, as the game sees them', () => {
 
 describe('which arm is which', () => {
   /** A hand whose fingers say it is the other one: open hands look nearly the same from both sides. */
-  const hand = (x: number, left: boolean, y = 0.4) => ({ ...at(x, y), world: landmarks({ ...poseFromCurls([0.5, 0.5, 0.5, 0.5, 0.5]), left }) });
+  const hand = (x: number, left: boolean, y = 0.4) => {
+    const world = landmarks({ ...poseFromCurls([0.5, 0.5, 0.5, 0.5, 0.5]), left });
+    const size = 0.12 / 0.09;
+    return { world, image: world.map((p) => ({ x: x - (p.x * size) / ASPECT, y: y + 0.06 + p.y * size, z: (p.z * size) / ASPECT })) };
+  };
   const sides = () => [...now].sort((a, b) => a.x - b.x).map((h) => h.pose!.left);
   const hold = (ms: number, ...hands: Hand[]) => {
     for (let i = 0; i < ms / FRAME; i++) step(...hands);
@@ -113,6 +117,13 @@ describe('which arm is which', () => {
     expect(sides()).toEqual([false, true]);
     step(sure(hand(0.65, true, 0.35), 0.6), sure(hand(0.35, false, 0.6), 0.95)); // one doubtful picture
     expect(sides()).toEqual([false, true]);
+  });
+  it('a wrong first impression does not last, even if the camera is less sure of one hand', () => {
+    const pair = (a: number, b: number) => [{ ...at(0.3), side: a }, { ...at(0.7), side: b }];
+    hold(100, ...pair(0.95, -0.95));
+    expect(sides()).toEqual([false, true]);
+    hold(700, ...pair(-0.98, 0.72));
+    expect(sides()).toEqual([true, false]);
   });
   it('when the camera calls both the same hand, their places decide', () => {
     hold(500, { ...at(0.3), side: 0.95 }, { ...at(0.7), side: 0.95 });

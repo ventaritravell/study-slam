@@ -1,5 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import type { Point } from './types';
+import type { Hand, Point } from './types';
 
 type Triple = [number, number, number];
 
@@ -15,6 +15,8 @@ export type HandPose = {
   fingers: number[][];
   /** Direction of each of the three thumb bones. */
   thumb: Triple[];
+  /** Index to little: whether its tip touches the tip of the thumb, 0 no to 1 yes. */
+  touch: number[];
 };
 
 /** Real proportions of a hand, where wrist to middle knuckle is 1. */
@@ -23,12 +25,12 @@ export const THUMB_BONES = [0.46, 0.36, 0.28];
 export const KNUCKLES = [new Vector3(-0.27, 0.96, 0), new Vector3(-0.03, 1, 0.03), new Vector3(0.19, 0.95, 0.01), new Vector3(0.38, 0.85, -0.04)];
 export const FINGER_BONES = [[0.45, 0.27, 0.22], [0.5, 0.31, 0.23], [0.46, 0.29, 0.23], [0.36, 0.21, 0.2]];
 
-const LIMITS = { spread: [-0.5, 0.5], bends: [[-0.5, 1.75], [-0.1, 2], [-0.15, 1.5]] };
+export const LIMITS = { spread: [-0.5, 0.5], bends: [[-0.5, 1.75], [-0.1, 2], [-0.15, 1.5]] };
 const X = new Vector3(1, 0, 0);
 const Y = new Vector3(0, 1, 0);
 const Z = new Vector3(0, 0, 1);
 
-const clamp = (v: number, [low, high]: number[]) => Math.min(high, Math.max(low, v));
+export const clamp = (v: number, [low, high]: number[]) => Math.min(high, Math.max(low, v));
 
 /** Turns of a finger's three joints, each relative to the one before. */
 export function jointTurns([spread, ...bends]: number[]): Quaternion[] {
@@ -36,6 +38,27 @@ export function jointTurns([spread, ...bends]: number[]): Quaternion[] {
   turns[0].multiply(new Quaternion().setFromAxisAngle(Z, -spread));
   return turns;
 }
+
+const FLAT_DEPTH = 0.8; // how far to trust the depth that comes with the flat picture, against the 3D guess
+
+/**
+ * The 21 points a pose is read from. The camera sees well where a joint is in the picture, but only guesses how deep
+ * it is, and guesses twice: once with the picture and once in 3D. The first is better for straight and touching
+ * fingers, the second for folded ones.
+ */
+export function handPoints({ image, world }: Hand, aspect: number): Point[] {
+  const flat = image.map(({ x, y, z }) => ({ x: -x * aspect, y, z: z * aspect })); // no longer mirrored
+  const spread = (points: Point[]) => {
+    const [x, y] = [points.reduce((sum, p) => sum + p.x, 0) / points.length, points.reduce((sum, p) => sum + p.y, 0) / points.length];
+    return Math.hypot(...points.flatMap((p) => [p.x - x, p.y - y]));
+  };
+  const size = spread(flat) / (spread(world) || 1);
+  return flat.map((p, i) => ({ ...p, z: p.z * FLAT_DEPTH + (world[i].z - world[0].z) * size * (1 - FLAT_DEPTH) }));
+}
+
+const NEAR = 0.36; // between two tips that touch, in palm lengths
+const APART = 0.5;
+const FOLDED = [2.6, 3]; // radians of bend: a finger folded into the palm is not touching with its tip
 
 /** Reads poses from the camera's 21 points. */
 export class HandPoser {
@@ -82,8 +105,15 @@ function read(world: Point[], left: boolean): HandPose & { raw: number[][] } {
     }
     return angles;
   });
+  const length = p[0].distanceTo(p[9]) || 1;
+  const touch = raw.map(([, ...bends], f) => {
+    const gap = p[8 + f * 4].clone().sub(p[4]).divideScalar(length).length();
+    const bent = bends.reduce((a, b) => a + b, 0);
+    return clamp((APART - gap) / (APART - NEAR), [0, 1]) * clamp((FOLDED[1] - bent) / (FOLDED[1] - FOLDED[0]), [0, 1]);
+  });
   return {
     left,
+    touch,
     palm: palm.toArray() as HandPose['palm'],
     fingers: raw.map(([spread, ...bends]) => [clamp(spread, LIMITS.spread), ...bends.map((b, j) => clamp(b, LIMITS.bends[j]))]),
     thumb: [[1, 2], [2, 3], [3, 4]].map(([from, to]) => bone(from, to).toArray() as Triple),
@@ -106,6 +136,7 @@ const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 export function poseFromCurls([thumb, ...curls]: number[]): HandPose {
   return {
     left: false,
+    touch: [0, 0, 0, 0],
     palm: [0, 0, 0, 1],
     fingers: RELAXED.map((open, f) => open.map((v, j) => mix(v, FIST[f][j], curls[f]))),
     thumb: THUMB_OUT.map((open, j) => new Vector3(...(open.map((v, k) => mix(v, THUMB_IN[j][k], thumb)) as Triple)).normalize().toArray() as Triple),

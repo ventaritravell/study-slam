@@ -4,7 +4,8 @@ import type { Hand, HandFrame, HandState, Sign } from './types';
 const SAME_HAND = 0.6; // palms closer than this, in hand lengths, are one hand seen twice
 const TOO_SMALL = 0.45; // compared with the largest hand: probably somebody further away
 const TOO_FAR = 6; // hand lengths a hand can jump between pictures and still be itself
-const SURE = 0.8; // how certain the camera must be about left and right
+const SURE = 0.8; // how certain the camera must be about left and right to be believed at once
+const LIKELY = 0.5; // and on average over the last pictures
 
 type Seen = { hand: Hand; x: number; y: number; length: number };
 type Place = { tracker: GestureTracker; last: Seen | null; seenAt: number };
@@ -15,6 +16,8 @@ export class BothHands {
 
   /** Which place is the left hand, once both have been in view. */
   private left: 0 | 1 | null = null;
+  /** What the last pictures say together: above 0 the first place is the left hand, below 0 the second. */
+  private lean = 0;
 
   update({ t, aspect, hands }: HandFrame): HandState[] {
     const seen = this.sort(hands.map((hand) => ({ hand, ...palm(hand.image, aspect), length: palmLength(hand.image, aspect) })));
@@ -34,11 +37,13 @@ export class BothHands {
     if (!a || !b) {
       // A hand that turns up alone may be either one, whoever had its place before.
       const lost = this.places.map(({ seenAt }) => t - seenAt >= LOST_MS);
-      if ((a && lost[0]) || (b && lost[1])) this.left = null;
+      if ((a && lost[0]) || (b && lost[1])) [this.left, this.lean] = [null, 0];
       return;
     }
     const [sideA, sideB] = [a.hand.side ?? 0, b.hand.side ?? 0];
+    this.lean += ((sideB - sideA) / 2 - this.lean) * 0.15;
     if (sideA * sideB < 0 && Math.min(Math.abs(sideA), Math.abs(sideB)) >= SURE) this.left = sideA < 0 ? 0 : 1;
+    else if (Math.abs(this.lean) > LIKELY) this.left = this.lean > 0 ? 0 : 1;
     else this.left ??= a.x < b.x ? 0 : 1;
   }
 
