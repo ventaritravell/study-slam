@@ -9,6 +9,7 @@ import { meet } from './touch';
 const SCALE = 1.26; // stage units from wrist to middle knuckle
 const FOLLOW = 0.55; // share of the way to the newest camera picture, each time we draw
 const WRIST_BEND = 1.15; // radians the forearm may differ from the hand
+/** Where the arm of a hand on the table comes from, out of the picture. */
 const SHOULDER = new THREE.Vector3(5, -7.4, 3);
 const HEM = 0.78; // where the sleeve starts, below the wrist
 const Y = new THREE.Vector3(0, 1, 0);
@@ -16,6 +17,7 @@ const Z = new THREE.Vector3(0, 0, 1);
 const OUTLINE = 0x45107a;
 
 let sharedSkin: THREE.BufferGeometry | null = null;
+let smallSkin: THREE.BufferGeometry | null = null;
 
 const fading = <T extends THREE.Material>(m: T) => {
   m.alphaHash = true;
@@ -38,7 +40,7 @@ export class RealHand {
   private cloth = fading(new THREE.MeshStandardMaterial({ roughness: 0.85 }));
   private longCloth = fading(new THREE.MeshStandardMaterial({ roughness: 0.85 }));
   private plain = fading(new THREE.MeshStandardMaterial({ roughness: 0.85 }));
-  private hem = fading(new THREE.MeshStandardMaterial({ roughness: 0.7 }));
+  private hemPaint = fading(new THREE.MeshStandardMaterial({ roughness: 0.7 }));
   private others: THREE.Material[] = [];
   private gloveParts: THREE.Object3D[] = [];
   private objects = new Map<Character['object'], { parts: THREE.Object3D[]; band?: THREE.Object3D }>();
@@ -51,9 +53,12 @@ export class RealHand {
   private thumb: THREE.Vector3[];
   private touch = [0, 0, 0, 0];
   private left: boolean;
+  /** Where the arm ends, below the wrist. */
+  readonly hem = new THREE.Vector3();
 
-  /** `side`: 1 for the arm that comes in from the right, -1 from the left, until the camera knows better. */
-  constructor(side: 1 | -1) {
+  /** `side`: 1 for the arm that comes in from the right, -1 from the left, until the camera knows better.
+   * With a `shoulder` it is the hand of a whole person, who has arms of their own. */
+  constructor(side: 1 | -1, private shoulder: THREE.Vector3 | null = null) {
     this.left = side < 0;
     const open = poseFromCurls([0, 0, 0, 0, 0]);
     this.angles = open.fingers.map((f) => [...f]);
@@ -70,19 +75,23 @@ export class RealHand {
       }
       this.bones.push(bone);
     });
-    sharedSkin ??= skinGeometry();
-    const skin = new THREE.SkinnedMesh(sharedSkin, this.skin);
+    // The hands of people on the stage are small: they need less detail and no line around them.
+    const shape = shoulder ? (smallSkin ??= skinGeometry(0.055)) : (sharedSkin ??= skinGeometry());
+    const skin = new THREE.SkinnedMesh(shape, this.skin);
     skin.add(this.bones[0]);
     skin.updateMatrixWorld(true);
     const skeleton = new THREE.Skeleton(this.bones);
     skin.bind(skeleton);
     skin.frustumCulled = false;
     // The drawn line around the glove: the same hand, slightly larger, seen from the inside.
-    const line = new THREE.SkinnedMesh(sharedSkin, this.outline);
+    const line = new THREE.SkinnedMesh(shape, this.outline);
     line.bind(skeleton, skin.bindMatrix);
     line.frustumCulled = false;
-    this.hand.add(skin, line);
-    this.gloveParts.push(line);
+    this.hand.add(skin);
+    if (!shoulder) {
+      this.hand.add(line);
+      this.gloveParts.push(line);
+    }
 
     this.skin.onBeforeCompile = this.rolled.onBeforeCompile = (shader) => {
       shader.uniforms.rim = this.rim;
@@ -114,11 +123,12 @@ export class RealHand {
     this.addCuff();
     this.addObjects();
 
-    this.cuff = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.09, 16, 40), this.hem);
+    this.cuff = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.09, 16, 40), this.hemPaint);
     this.lower = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.44, 1, 32), this.cloth);
     this.upper = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.62, 1, 32), this.longCloth);
     this.elbow = new THREE.Mesh(new THREE.SphereGeometry(0.61, 28, 18), this.plain);
     this.group.add(this.hand, this.cuff, this.lower, this.upper, this.elbow);
+    for (const sleeve of [this.lower, this.upper, this.elbow]) sleeve.visible = !shoulder;
     this.group.traverse((o) => (o.castShadow = o.receiveShadow = true));
     skin.receiveShadow = false; // fingers this close together only throw ragged shadows on each other
     for (const part of this.gloveParts) part.castShadow = part.receiveShadow = false;
@@ -132,7 +142,7 @@ export class RealHand {
     const shape = new THREE.LatheGeometry(new THREE.SplineCurve(profile.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(28).reverse(), 48);
     const roll = new THREE.Mesh(shape, this.rolled);
     const line = new THREE.Mesh(shape, this.outline);
-    for (const part of [roll, line]) {
+    for (const part of this.shoulder ? [roll] : [roll, line]) {
       part.position.y = -0.08;
       part.scale.set(1, 1, 0.84);
       this.bones[0].add(part);
@@ -190,6 +200,15 @@ export class RealHand {
     this.objects.set('bolt', { parts: [badge, flash] });
   }
 
+  get isLeft() {
+    return this.left;
+  }
+
+  /** Frees what only this hand uses. Its shape is shared. */
+  dispose() {
+    for (const m of [this.skin, this.rolled, this.outline, this.cloth, this.longCloth, this.plain, this.hemPaint, ...this.others]) m.dispose();
+  }
+
   wear({ hand, skin, glove, clothes, object }: Character) {
     const gloved = hand === 'glove';
     const colour = new THREE.Color(gloved ? CHOICES.glove[glove].color : CHOICES.skin[skin].color);
@@ -211,8 +230,8 @@ export class RealHand {
     this.cloth.map = look.near;
     this.longCloth.map = look.far;
     this.plain.color.set(look.colour);
-    this.hem.color.set(look.hem);
-    this.hem.emissive.set(look.glows ? look.hem : 0);
+    this.hemPaint.color.set(look.hem);
+    this.hemPaint.emissive.set(look.glows ? look.hem : 0);
     for (const m of [this.cloth, this.longCloth]) m.needsUpdate = true;
   }
 
@@ -222,7 +241,7 @@ export class RealHand {
     if (state.visible && this.opacity > 0.95) this.opacity = 1;
     this.group.visible = this.opacity > 0.01;
     if (!this.group.visible) return;
-    for (const m of [this.skin, this.rolled, this.outline, this.cloth, this.longCloth, this.plain, this.hem, ...this.others]) m.opacity = this.opacity;
+    for (const m of [this.skin, this.rolled, this.outline, this.cloth, this.longCloth, this.plain, this.hemPaint, ...this.others]) m.opacity = this.opacity;
     this.size += (size - this.size) * 0.15;
 
     if (state.visible) this.follow(state.pose ?? poseFromCurls(state.fingers), state.pose !== null);
@@ -269,7 +288,7 @@ export class RealHand {
     const wrist = mirror(new THREE.Vector3(0, -0.55, 0).applyQuaternion(palm)).multiplyScalar(scale).add(at);
 
     // The camera sees no elbow. The forearm points at the shoulder, as far as a wrist can bend.
-    const shoulder = mirror(SHOULDER.clone());
+    const shoulder = mirror((this.shoulder ?? SHOULDER).clone());
     const down = mirror(shoulder.clone().sub(wrist).normalize());
     const straight = new THREE.Vector3(0, -1, 0).applyQuaternion(palm);
     const apart = straight.angleTo(down);
@@ -282,7 +301,7 @@ export class RealHand {
     this.hand.scale.set(scale * side, scale, scale);
 
     const way = mirror(straight.applyQuaternion(bend));
-    const hem = wrist.clone().addScaledVector(way, HEM * scale);
+    const hem = this.hem.copy(wrist).addScaledVector(way, HEM * scale);
     const elbow = wrist.clone().addScaledVector(way, 4 * scale);
     this.cuff.position.copy(hem);
     this.cuff.quaternion.setFromUnitVectors(Z, way);
@@ -295,15 +314,15 @@ export class RealHand {
 }
 
 /** Stretches a sleeve from its wide end to its narrow end. */
-function between(sleeve: THREE.Mesh, wide: THREE.Vector3, narrow: THREE.Vector3, scale: number) {
+export function between(sleeve: THREE.Mesh, wide: THREE.Vector3, narrow: THREE.Vector3, scale: number) {
   const reach = wide.clone().sub(narrow);
   sleeve.position.copy(narrow).addScaledVector(reach, 0.5);
   sleeve.scale.set(scale, reach.length(), scale);
   sleeve.quaternion.setFromUnitVectors(Y, reach.normalize());
 }
 
-function skinGeometry() {
-  const { positions, normals, colors, bones, weights, index } = sculptHand();
+function skinGeometry(cell?: number) {
+  const { positions, normals, colors, bones, weights, index } = sculptHand(cell);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
@@ -322,7 +341,7 @@ const clothes = (colour: string, hem: string, forearm: (p: Paint) => void, upper
   colour, hem, glows, near: cloth(colour, forearm, 1), far: cloth(colour, upper, repeat),
 });
 
-const CLOTHES: Record<Character['clothes'], Clothes> = {
+export const CLOTHES: Record<Character['clothes'], Clothes> = {
   stripes: clothes('#1f6f86', '#43b3af', (p) => [0, 64, 128, 192].forEach((y) => p('#43b3af', 0, y, 256, 32)), undefined, 2.75),
   varsity: clothes('#1b4a72', '#ebd989', (p) => {
     p('#ebd989', 0, 176, 256, 26);

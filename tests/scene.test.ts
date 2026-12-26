@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { NO_HAND, type HandState, type SignName } from '../src/hands/types';
+import { Match } from '../src/match/match';
 import { MatchScene, alone } from '../src/match/scene';
 import { prepare } from '../src/quiz/prepare';
 import type { Question } from '../src/quiz/types';
@@ -304,4 +305,26 @@ it('a whole match without touching anything reaches the end and leaves the stage
   frame();
   expect(world.blocks.size).toBe(0);
   expect(s.buzzerUp).toBe(true);
+});
+
+it('while a friend sorts, the blocks move here as they do there', () => {
+  const sort = prepare([question('sort')], 1);
+  const world = new World();
+  const match = new Match([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], sort, 0);
+  const scene = new MatchScene(world, { match, me: 'a' });
+  match.start(0);
+  scene.start(0);
+  const step = (t: number) => scene.update({ sign: null }, [], t);
+  let t = 0;
+  while (match.view.phase !== 'buzz') step((t += 100));
+  match.buzz('b', t + 10, t + 10);
+  while (match.view.askedTo !== 'b') step((t += 50));
+  const count = world.blocks.size;
+  scene.watch('a', Array(count).fill({ x: 0, y: 0 })); // not the one who is asked
+  step((t += 50));
+  expect([...world.blocks.values()][0].y).not.toBe(0);
+  scene.watch('b', Array(count).fill({ x: 0.3, y: 0.7 }));
+  step((t += 50));
+  expect([...world.blocks.values()].map((b) => [b.x, b.y])).toEqual(Array(count).fill([0.3, 0.7]));
+  expect([world.locked, scene.buzzerUp]).toEqual([true, false]);
 });

@@ -7,7 +7,7 @@ const store = (value: string | null) => ({ value, getItem() { return this.value;
 describe('character', () => {
   it('is remembered', () => {
     const s = store(null);
-    const mine = { hand: 'glove', skin: 3, glove: 2, clothes: 'space', object: 'beads' } as const;
+    const mine = { face: 'buns', hand: 'glove', skin: 3, glove: 2, clothes: 'space', object: 'beads' } as const;
     saveCharacter(mine, s);
     expect(loadCharacter(s)).toEqual(mine);
   });
@@ -29,7 +29,7 @@ describe('character', () => {
     }
   });
   it('every choice has a name in both languages', () => {
-    const names = [...CHOICES.hand, ...CHOICES.clothes, ...CHOICES.object].map((c) => `wear_${c}`);
+    const names = [...CHOICES.face, ...CHOICES.hand, ...CHOICES.clothes, ...CHOICES.object].map((c) => `wear_${c}`);
     names.push(...CHOICES.skin.map((c) => `skin_${c.name}`), ...CHOICES.glove.map((c) => `glove_${c.name}`));
     for (const lang of ['en', 'es'] as const) for (const n of names) expect((STRINGS[lang] as Record<string, string>)[n], `${lang} ${n}`).toBeTruthy();
   });

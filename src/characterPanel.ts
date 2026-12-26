@@ -6,10 +6,11 @@ type Row = { title: Key; part: keyof Character; options: { value: string | numbe
 const hex = (color: number) => '#' + color.toString(16).padStart(6, '0');
 
 function rows(now: Character): Row[] {
-  const words = (part: 'hand' | 'clothes' | 'object') => CHOICES[part].map((value) => ({ value, name: `wear_${value}` as Key }));
+  const words = (part: 'face' | 'hand' | 'clothes' | 'object') => CHOICES[part].map((value) => ({ value, name: `wear_${value}` as Key }));
   const paint = (part: 'skin' | 'glove') => CHOICES[part].map(({ name, color }, value) => ({ value, color, name: `${part}_${name}` as Key }));
   const colour = now.hand === 'glove' ? 'glove' : 'skin';
   return [
+    { title: 'chooseFace', part: 'face', options: words('face') },
     { title: 'chooseHand', part: 'hand', options: words('hand') },
     { title: 'chooseColour', part: colour, options: paint(colour) },
     { title: 'chooseClothes', part: 'clothes', options: words('clothes') },

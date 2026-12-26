@@ -33,6 +33,8 @@ export class MatchScene {
   readonly me: string;
   /** Friends whose connection dropped. */
   away = new Set<string>();
+  /** Where a friend who is sorting has the blocks now. */
+  private watched: { x: number; y: number }[] = [];
   buzzerUp = true;
   buzzerLit = false;
   lang: Lang = 'en';
@@ -83,6 +85,11 @@ export class MatchScene {
     if (this.ghost) this.ghost.update(match as Match, now);
     match.tick(now);
     this.arrange();
+  }
+
+  /** A friend moved their blocks: they move here too while it is their turn. */
+  watch(id: string, blocks: { x: number; y: number }[]) {
+    if (id === this.match.view.askedTo) this.watched = blocks;
   }
 
   private get myTurn() {
@@ -144,13 +151,16 @@ export class MatchScene {
       this.shown = about;
       world.clear();
       this.order = '';
+      this.watched = [];
       this.fullSince = Infinity;
       if (about && v.task!.kind === 'sort') this.putOut(v.task!, about);
     }
     const [picking, sorting] = ['pick', 'sort'].map((kind) => answering && this.myTurn && v.task?.kind === kind);
-    world.slots = sorting ? slotsFor(v.task!) : [];
+    if (!answering) this.watched = [];
+    const watching = answering && !this.myTurn && v.task?.kind === 'sort' && this.watched.length === world.blocks.size;
+    world.slots = sorting || watching ? slotsFor(v.task!) : [];
     // The list stays the same object for one choice, so a hand has to be raised again for the next.
-    this.buzzerUp = !sorting;
+    this.buzzerUp = !sorting && !watching;
     if (!picking) world.pads = [];
     else if (!world.pads.length || this.padsFor !== about) {
       this.padsFor = about;
@@ -161,11 +171,11 @@ export class MatchScene {
     this.buzzerLit = match.mayBuzz(this.me) || (picking && this.chosen > 0);
 
     const over = v.phase === 'reveal' || v.phase === 'checked';
-    for (const [id, block] of world.blocks) {
+    [...world.blocks].forEach(([id, block], i) => {
       const option = v.task!.options.find((o) => o.id === optionOf(id))!;
       block.look.label = option.label[this.lang];
       if (!(answering && this.myTurn)) {
-        Object.assign(block, block.home, { slot: null, flying: null }); // clear of the buzzer, which comes back up
+        Object.assign(block, watching ? this.watched[i] : block.home, { slot: null, flying: null }); // clear of the buzzer, which comes back up
       }
       if (over) {
         const place = v.task!.right.indexOf(option.id);
@@ -173,9 +183,9 @@ export class MatchScene {
         // A sorted answer is shown in its right order.
         Object.assign(block, { x: across(place, v.task!.right.length), y: ROW, slot: null });
       } else {
-        block.look.tone = answering && !this.myTurn ? 'dim' : 'plain';
+        block.look.tone = answering && !this.myTurn && !watching ? 'dim' : 'plain';
       }
-    }
+    });
   }
 
   private putOut(task: Shown, about: string) {
@@ -261,7 +271,7 @@ export class MatchScene {
   }
 }
 
-const ROW = 0.44;
+const ROW = 0.47;
 const across = (i: number, n: number) => 0.5 + (i - (n - 1) / 2) * 0.235;
 const optionOf = (blockId: string) => blockId.split(':')[1];
 

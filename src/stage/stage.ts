@@ -5,7 +5,9 @@ import type { Character } from '../character';
 import type { Live } from '../net/live';
 import { Board, type BoardView } from './board';
 import { labelTexture } from './label';
-import { FriendTable } from './friendTable';
+import { Contestant, type Mood, type Person } from './contestant';
+import { Studio } from './studio';
+import { BAR } from './tiles';
 import { Buzzer, H, TEAL, W, floor, frameShape, glow, place } from './furniture';
 import { BUZZER, type Look, type StageEvent, type World } from './layout';
 import { Pads } from './pads';
@@ -42,7 +44,11 @@ export class Stage {
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private screen = new Board();
   private pads = new Pads();
-  private friends = new Map<string, FriendTable>();
+  private people = new Map<string, Contestant>();
+  private studio = new Studio();
+  private portrait = new THREE.PerspectiveCamera(26, 1, 0.1, 60);
+  /** Where the people stand: behind their desks in a match, or beside the page's text before it. */
+  cast: 'match' | 'aside' | 'dressing' = 'aside';
   /** What the big screen shows, or null when it is off. */
   board: BoardView | null = null;
   /** The buzzer lights up when it wants to be hit. */
@@ -65,7 +71,8 @@ export class Stage {
     wall.renderOrder = -3;
     this.scene.add(wall);
 
-    this.scene.add(...floor(), this.buzzer.group);
+    this.scene.add(this.studio.group, ...floor(), this.buzzer.group);
+    this.renderer.setClearColor(0x0c3a55);
 
     const key = new THREE.SpotLight(0xfff1cf, 420, 40, 0.62, 0.6);
     key.position.set(-5, 9, 11);
@@ -88,35 +95,103 @@ export class Stage {
     for (const hand of this.hands) hand.wear(character);
   }
 
-  /** Lays a table for each friend, and clears those of friends who are gone. */
-  seat(friends: { id: string; look: Character }[]) {
-    for (const [id, table] of this.friends) {
-      if (friends.some((f) => f.id === id)) continue;
-      table.dispose();
-      this.friends.delete(id);
+  /** Puts these people on the stage, from left to right. Those who are there already stay as they are. */
+  invite(people: Person[]) {
+    const keep = new Map<string, Contestant>();
+    for (const person of people) {
+      const key = JSON.stringify(person);
+      const known = this.people.get(key);
+      this.people.delete(key);
+      keep.set(key, known ?? this.enter(person));
     }
-    for (const { id, look } of friends) {
-      if (!this.friends.has(id)) this.friends.set(id, new FriendTable());
-      this.friends.get(id)!.wear(look);
+    for (const gone of this.people.values()) {
+      this.studio.floor.remove(gone.group);
+      gone.dispose();
     }
+    this.people = keep;
   }
 
-  /** What a friend's table looks like now. */
-  friendDid(id: string, live: Live, tMs: number) {
-    this.friends.get(id)?.see(live, tMs);
+  private enter(person: Person) {
+    const made = new Contestant(person);
+    made.group.visible = false; // until it has a place
+    this.studio.floor.add(made.group);
+    return made;
   }
 
-  /** Draws a friend's table in this part of the page, over the stage. Call it after `render`. */
-  renderFriend(id: string, part: Element, labels: string[], tMs: number) {
+  private find = (id: string) => [...this.people.values()].find((p) => p.person.id === id);
+
+  /** What somebody's hands and buttons do now. */
+  did(id: string, live: Live, tMs: number) {
+    this.find(id)?.see(live, tMs);
+  }
+
+  /** How somebody feels, and which other they look at. */
+  feel(id: string, mood: Mood, lookingAt: string | null) {
+    const person = this.find(id);
+    if (!person) return;
+    const other = lookingAt === null || lookingAt === id ? undefined : this.find(lookingAt);
+    person.mood = mood;
+    person.gaze += ((other ? Math.sign(other.group.position.x - person.group.position.x) : 0) - person.gaze) * 0.1;
+  }
+
+  private showPeople(tMs: number) {
+    const n = this.people.size;
+    [...this.people.values()].forEach((person, i) => {
+      const { group } = person;
+      const gap = this.cast === 'match' ? Math.min(3.1, 8.5 / n) : Math.min(2.6, 7.4 / n);
+      const middle = this.cast === 'match' ? 0.05 : this.cast === 'dressing' ? -3.3 : 4.2;
+      const size = this.cast === 'match' ? 1 : this.cast === 'dressing' ? 1.3 : 1.1;
+      const x = middle + (i - (n - 1) / 2) * gap;
+      const z = Math.abs(i - (n - 1) / 2) * 0.35;
+      if (!group.visible) group.position.x = x;
+      group.visible = true;
+      group.position.set(group.position.x + (x - group.position.x) * 0.12, 0, z);
+      group.scale.setScalar(size);
+      group.rotation.y = -group.position.x * 0.035;
+      person.render(tMs, this.calm, this.cast === 'match');
+    });
+  }
+
+  /** Draws somebody's face in this part of the page, over the stage. Call it after `render`. */
+  renderFace(id: string, part: Element) {
+    const person = this.find(id);
     const [box, all] = [part.getBoundingClientRect(), this.canvas.getBoundingClientRect()];
-    if (box.width < 2 || box.height < 2) return;
+    if (!person || box.width < 2 || box.height < 2) return;
     const at = [box.left - all.left, all.bottom - box.bottom, box.width, box.height] as const;
-    this.renderer.setScissorTest(true);
-    this.renderer.setScissor(...at);
-    this.renderer.setViewport(...at);
-    this.friends.get(id)?.render(this.renderer, box.width / box.height, labels, tMs);
-    this.renderer.setScissorTest(false);
-    this.renderer.setViewport(0, 0, all.width, all.height);
+    const face = person.head.getWorldPosition(new THREE.Vector3());
+    this.portrait.aspect = box.width / box.height;
+    this.portrait.position.copy(face).add(new THREE.Vector3(0.5, 0.15, 4.9));
+    this.portrait.lookAt(face.setY(face.y + 0.06));
+    this.portrait.updateProjectionMatrix();
+    const { renderer, scene } = this;
+    // Only this person: no stage, no table, and nobody else.
+    const others = scene.children.filter((part) => part !== this.studio.group && !(part as THREE.Light).isLight);
+    const hidden = [...others, ...this.studio.group.children.filter((part) => part !== this.studio.floor), ...this.studio.floor.children.filter((part) => part !== person.group)].filter((part) => part.visible);
+    for (const part of hidden) part.visible = false;
+    renderer.shadowMap.autoUpdate = false;
+    person.posing(true);
+    renderer.setScissorTest(true);
+    renderer.setScissor(...at);
+    renderer.setViewport(...at);
+    renderer.render(scene, this.portrait);
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, all.width, all.height);
+    renderer.shadowMap.autoUpdate = true;
+    for (const part of hidden) part.visible = true;
+    person.posing(false);
+  }
+
+  /** Where the question ends on the page and how large things are there, for what the page shows around it. */
+  private measure() {
+    const at = (x: number, y: number) => {
+      const v = new THREE.Vector3(x, y, 0).project(this.camera);
+      return { x: ((v.x + 1) / 2) * this.canvas.clientWidth, y: ((1 - v.y) / 2) * this.canvas.clientHeight };
+    };
+    const [corner, unit] = [at(BAR.x - BAR.w / 2, BAR.y - BAR.h / 2), at(1, 0).x - at(0, 0).x];
+    const { style } = document.documentElement;
+    style.setProperty('--under', `${corner.y + unit * 0.3}px`);
+    style.setProperty('--edge', `${corner.x - unit * 0.12}px`);
+    style.setProperty('--unit', `${unit}px`);
   }
 
   /** Shows what a hand, 0 or 1, just did. */
@@ -152,6 +227,8 @@ export class Stage {
     const pulse = this.calm ? 0.5 : 0.5 + 0.5 * Math.sin(tMs / 260);
     this.buzzer.render({ up: this.buzzerUp, lit: this.buzzerLit, over, pulse, press });
 
+    this.showPeople(tMs);
+    this.studio.render(tMs, this.calm);
     this.screen.show(this.board, this.calm);
     const near = hands.filter((h) => h.visible).map((h) => world.padUnder(h)?.id ?? null);
     this.pads.render(world.pads, near, place, tMs);
@@ -291,6 +368,7 @@ export class Stage {
     this.camera.lookAt(0, 0.1, 0);
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
+    this.measure();
   }
 }
 

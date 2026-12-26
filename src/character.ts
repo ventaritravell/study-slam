@@ -1,5 +1,6 @@
-/** Everything a player can choose about how their hands look. */
+/** Everything a player can choose about how they look. */
 export const CHOICES = {
+  face: ['curls', 'long', 'buns', 'glasses', 'cap', 'scarf'],
   hand: ['bare', 'glove'],
   skin: [
     { name: 'peach', color: 0xff9d7e }, { name: 'honey', color: 0xea9350 }, { name: 'amber', color: 0xb9713f },
@@ -14,6 +15,7 @@ export const CHOICES = {
 } as const;
 
 export type Character = {
+  face: (typeof CHOICES.face)[number];
   hand: (typeof CHOICES.hand)[number];
   /** Places in CHOICES.skin and CHOICES.glove. */
   skin: number;
@@ -22,7 +24,7 @@ export type Character = {
   object: (typeof CHOICES.object)[number];
 };
 
-export const DEFAULT: Character = { hand: 'bare', skin: 0, glove: 0, clothes: 'stripes', object: 'nothing' };
+export const DEFAULT: Character = { face: 'curls', hand: 'bare', skin: 0, glove: 0, clothes: 'stripes', object: 'nothing' };
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 const KEY = 'study-slam:character';
@@ -44,6 +46,7 @@ export function tidyCharacter(raw: unknown): Character {
   const one = <T>(list: readonly T[], value: unknown, otherwise: T) => (list.includes(value as T) ? (value as T) : otherwise);
   const place = (list: readonly unknown[], value: unknown) => (Number.isInteger(value) && list[value as number] ? (value as number) : 0);
   return {
+    face: one(CHOICES.face, saved.face, DEFAULT.face),
     hand: one(CHOICES.hand, saved.hand, DEFAULT.hand),
     skin: place(CHOICES.skin, saved.skin),
     glove: place(CHOICES.glove, saved.glove),
@@ -65,7 +68,7 @@ export function surprise(now: Character): Character {
   const any = (list: readonly unknown[]) => Math.floor(Math.random() * list.length);
   const pick = <T>(list: readonly T[]) => list[any(list)];
   const next: Character = {
-    hand: pick(CHOICES.hand), skin: any(CHOICES.skin), glove: any(CHOICES.glove), clothes: pick(CHOICES.clothes), object: pick(CHOICES.object),
+    face: pick(CHOICES.face), hand: pick(CHOICES.hand), skin: any(CHOICES.skin), glove: any(CHOICES.glove), clothes: pick(CHOICES.clothes), object: pick(CHOICES.object),
   };
   return JSON.stringify(next) === JSON.stringify(now) ? surprise(now) : next;
 }

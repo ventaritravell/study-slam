@@ -2,7 +2,7 @@ import '@fontsource/bowlby-one';
 import '@fontsource-variable/atkinson-hyperlegible-next';
 import './style.css';
 import { CameraGuide } from './cameraGuide';
-import { loadCharacter, saveCharacter } from './character';
+import { loadCharacter, saveCharacter, DEFAULT, type Character } from './character';
 import { characterPanel } from './characterPanel';
 import { GoNoGo } from './goNoGo';
 import { BothHands, clearestSign } from './hands/both';
@@ -24,6 +24,7 @@ import { loadFlags } from './stage/flags';
 import { fontReady } from './stage/label';
 import { SLOT, World, colourPads } from './stage/layout';
 import { Sound } from './sound';
+import type { Mood, Person } from './stage/contestant';
 import { Stage } from './stage/stage';
 import { WarmUp, type WarmUpStep } from './warmUp';
 
@@ -178,6 +179,9 @@ let phoneCode = '';
 let phone: Phone | null = null;
 /** The room closed while playing: the end screen says so. */
 let cutShort = false;
+let look = loadCharacter();
+/** How friends look. Kept after they leave, so they stay the same person until the match is over. */
+const looks = new Map<string, Character>();
 const guide = new CameraGuide($('.picture'));
 
 /** Where practice blocks appear: spread over the left and the top, never on top of the ring. */
@@ -185,8 +189,9 @@ const HOMES = [[0.18, 0.5], [0.3, 0.25], [0.5, 0.3], [0.2, 0.72], [0.38, 0.5]] a
 
 const panel = characterPanel(
   $('.character'),
-  loadCharacter(),
-  (look) => {
+  look,
+  (next) => {
+    look = next;
     stage.wear(look);
     saveCharacter(look);
   },
@@ -211,8 +216,8 @@ function translate() {
 translate();
 go('welcome');
 const stage = openStage();
-stage.wear(loadCharacter());
-void fontReady();
+stage.wear(look);
+void fontReady().then(() => stage.invite([])); // names painted too early are painted again
 void loadFlags(FLAGS);
 
 function openStage() {
@@ -356,29 +361,65 @@ function trouble(why: Key, to: Screen = 'friends') {
   translate();
 }
 
-/** A friend in this match who is there to be seen. */
-const seen = (id: string) => room !== null && together() && id !== scene!.me && !scene!.away.has(id);
-
-function seatFriends() {
-  stage.seat((room?.members ?? []).filter((m) => m.id !== room!.me));
+/** Everybody on the stage, from left to right. */
+function cast(): Person[] {
+  const me = (name: string, colour = PLAYER_COLOURS[0], id = 'me'): Person => ({ id, name, colour, look });
+  const you = t('you', lang);
+  if (scene && (screen === 'match' || screen === 'end')) {
+    const { scores } = scene.hud(lang);
+    return scene.match.players.map(({ id, ghost }, i) => {
+      const { name, colour } = scores[i];
+      return id === scene!.me ? me(name, colour, id) : { id, name, colour, look: ghost ? 'ghost' : looks.get(id) ?? DEFAULT };
+    });
+  }
+  if (room && screen === 'room') return room.members.map((m, i) => (m.id === room!.me ? me(you, PLAYER_COLOURS[i], m.id) : { id: m.id, name: m.name, colour: PLAYER_COLOURS[i], look: m.look }));
+  return [me(you)];
 }
 
-/** Shows friends what happens on this table. */
+let asked: string | null = null;
+
+/** Everybody shows how the match is going for them. */
+function feelings({ match, away }: MatchScene) {
+  const { view: v, players } = match;
+  // The ghost has no hands to follow, but it is seen pressing its button.
+  if (v.askedTo !== asked && players.some((p) => p.ghost && p.id === v.askedTo) && v.phase === 'answer') {
+    stage.did(v.askedTo!, { hands: [NO_HAND, NO_HAND], hits: [0], pads: 0, chosen: 0, blocks: [] }, performance.now());
+  }
+  asked = v.askedTo;
+  const over = v.phase === 'reveal' || v.phase === 'checked';
+  const most = Math.max(...players.map((p) => v.scores[p.id]));
+  for (const { id } of players) {
+    const mood: Mood =
+      away.has(id) ? 'sad'
+      : v.phase === 'end' ? (v.scores[id] === most ? 'happy' : 'calm')
+      : over && v.by === id ? (v.outcome === 'right' ? 'happy' : 'sad')
+      : v.askedTo === id ? 'thinking'
+      : 'calm';
+    stage.feel(id, mood, v.askedTo ?? (over ? v.by : null));
+  }
+}
+
+/** Shows everybody what this player's hands do. */
 function share(states: HandState[], hits: number[]) {
-  room?.show({
+  const live = {
     hands: states, hits, pads: world.pads.length, chosen: world.pads.find((pad) => pad.chosen)?.number ?? 0,
     blocks: world.locked ? [] : [...world.blocks.values()], // only while this player may move them
-  });
+  };
+  stage.did(scene?.me ?? 'me', live, performance.now());
+  if (screen === 'match' && together()) room?.show(live);
 }
 
 const roomEvents: RoomEvents = {
-  seen: (id, live) => stage.friendDid(id, live, performance.now()),
+  seen: (id, live) => {
+    stage.did(id, live, performance.now());
+    if (scene && together()) scene.watch(id, live.blocks);
+  },
   changed: () => {
     if (scene && together() && room) {
       const here = room.members.filter((m) => m.here).map((m) => m.id);
       scene.away = new Set(scene.match.players.map((p) => p.id).filter((id) => !here.includes(id)));
     }
-    seatFriends();
+    for (const m of room?.members ?? []) looks.set(m.id, m.look);
     showRoom();
     if (screen === 'end') showEnd();
   },
@@ -724,6 +765,9 @@ function apply(states: HandState[], now: number) {
     if (key) events.push({ type: 'choose', id: key.id });
     for (const e of events) if (e.type === 'choose') for (const pad of world.pads) pad.chosen = pad.id === e.id;
   }
+  if (screen === 'warmUp' || screen === 'lobby') {
+    share(states, events.flatMap((e) => (e.type === 'press' ? [0] : e.type === 'choose' ? [Number(e.id)] : [])));
+  }
   if (screen === 'warmUp') {
     const { step } = warm;
     warm.see(events, sign?.name === 'thumbsUp' && sign.ms >= THUMB_MS);
@@ -737,7 +781,7 @@ function apply(states: HandState[], now: number) {
     const hits = events.flatMap((e) => (e.type === 'press' && stage.buzzerUp ? [0] : e.type === 'choose' ? [Number(e.id)] : []));
     const key = world.pads.find((pad) => pad.number === keyNumber(sign));
     scene!.update({ sign }, events, now);
-    if (together()) share(states, key ? [...hits, key.number] : hits);
+    share(states, key ? [...hits, key.number] : hits);
     if (scene!.match.view.phase === 'end') finish(now);
   } else if (screen === 'end') {
     const thumb = sign?.name === 'thumbsUp' && sign.ms >= THUMB_MS && (sign.ms === Infinity || now - sign.ms > endedAt);
@@ -779,12 +823,9 @@ function showMatch(now: MatchScene) {
   const hud = now.hud(lang, !camera);
   say(hud);
   scoreList($('.scores'), hud.scores);
-  // Next to their name, friends are seen at their own table. While blocks are out there is room for one: whoever has them.
-  const { players, view } = now.match;
-  const friends = players.filter((p) => seen(p.id)).map((p) => p.id);
-  const shown = friends.length > 1 && world.blocks.size ? friends.filter((id) => id === view.askedTo) : friends;
-  $('.scores').dataset.friends = String(shown.length);
-  players.forEach(({ id }, i) => $('.scores').children[i].classList.toggle('live', shown.includes(id)));
+  document.body.style.setProperty('--rows', String(hud.scores.length));
+  $('.scores').classList.toggle('row', world.slots.length > 0 || world.blocks.size > 0);
+  feelings(now);
 }
 
 function scoreList(list: HTMLElement, scores: Score[]) {
@@ -872,7 +913,7 @@ function showTest(run: GoNoGo) {
 function onShow(now: number): HandState[] {
   const wave = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : now / 900;
   const fingers = [0, 1, 2, 3, 4].map((f) => 0.16 + 0.16 * Math.sin(wave - f * 0.5));
-  return [{ ...NO_HAND, visible: true, x: 0.42, y: 0.42, fingers }, NO_HAND];
+  return [{ ...NO_HAND, visible: true, x: 0.88, y: 0.2, fingers }, NO_HAND];
 }
 
 function draw() {
@@ -914,18 +955,15 @@ function draw() {
   stage.board = screen === 'match' ? scene!.hud(lang, !camera) : null;
   if (screen === 'match') showMatch(scene!);
   if (test) showTest(test);
-  if (screen === 'character') stage.render(nowhere, onShow(now), now);
+  stage.invite(cast());
+  stage.cast = screen === 'character' ? 'dressing' : ['welcome', 'friends', 'room', 'phone'].includes(screen) ? 'aside' : 'match';
+  if (stage.cast !== 'match') {
+    stage.did(room?.me ?? 'me', { hands: onShow(now), hits: [], pads: 0, chosen: 0, blocks: [] }, now);
+    stage.buzzerUp = false;
+    stage.render(nowhere, [NO_HAND, NO_HAND], now);
+  }
   else if (big) stage.render(nowhere, [NO_HAND, NO_HAND], now);
   else stage.render(world, hands, now);
-  if (screen === 'match' && together()) showFriends(now);
-}
-
-/** Draws each friend's table into its place in the list of scores. */
-function showFriends(now: number) {
-  const task = scene!.match.view.task;
-  scene!.match.players.forEach(({ id }, i) => {
-    const item = $('.scores').children[i];
-    if (item?.classList.contains('live')) stage.renderFriend(id, item.children[2], task?.options.map((o) => o.label[lang]) ?? [], now);
-  });
+  if (screen === 'match') scene!.match.players.forEach(({ id }, i) => stage.renderFace(id, $('.scores').children[i].children[2]));
 }
 draw();
