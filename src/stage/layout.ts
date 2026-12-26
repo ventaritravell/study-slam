@@ -21,16 +21,20 @@ const AIM = 0.42;
 /** A place that is taken has to be hit better than a free one. */
 const TAKEN = 0.15;
 
-/** A button is pressed by a hand that was above the first line and comes down past the second. */
-const PAD_ABOVE = 0.6;
-const PAD_DOWN = 0.68;
+/** A button is pressed by pushing down on it: with the arm, or by bending the wrist, which lowers the knuckles. The push is
+ * this deep, this quick, and more down than sideways, so a hand that only passes over or rests there presses nothing. */
+const PUSH = 0.06;
+const PUSH_MS = 350;
+/** A hand near the edge of the picture vanishes on its way down. This much is enough then. */
+const PUSH_LOST = 0.05;
+/** The palm has to be about as low as the buttons. */
+const PAD_NEAR = 0.5;
+/** One push presses once. The next one begins when the hand has come up a little or been still. */
+const PUSH_UP = 0.03;
+const STILL = { move: 0.015, ms: 150 };
 const BUZZER_REACH = 0.11;
-/** A hand near the edge of the picture vanishes on its way down. Having fallen this far is enough then. */
-const PAD_LOST = 0.1;
-/** A hand need not swing. Being on a coloured button is enough, or staying above it for a moment: the choice can still
- * change. The red one sends, so it asks for more: a hand low on it, for longer. */
-const PAD_TOUCH = 0.6;
-const TOUCH_MS = { low: 120, high: 500, send: 600 };
+/** A mouse that is lower than this is on the table. */
+const CLICK_NEAR = 0.6;
 /** New buttons do not listen to the swing that brought them up. */
 const PAD_WAIT_MS = 400;
 
@@ -67,9 +71,9 @@ export class World {
   private hands = [0, 1].map(() => ({ carrying: null as string | null, catching: 0, last: NO_HAND, path: [] as Moment[],
     /** Closed, and has not picked anything up since. */
     empty: false,
-    pads: [] as Pad[], padsFrom: 0, raised: false,
-    /** The button it is over, since when, and whether that has counted already. */
-    over: null as string | null, since: 0, counted: false,
+    pads: [] as Pad[], padsFrom: 0,
+    /** Its way since the last press, and the lowest it got if that push is not over yet. */
+    dips: [] as Moment[], pushing: null as number | null,
   }));
 
   placeBlock(id: string, x: number, y: number, look: Look = {}) {
@@ -99,7 +103,6 @@ export class World {
     const closing = hand.grabbing && !own.last.grabbing;
     if (closing || !hand.grabbing) own.empty = hand.grabbing;
     own.last = hand;
-    const fell = hand.visible ? 0 : (own.path.at(-1)?.y ?? 0) - Math.min(...own.path.map((m) => m.y));
     if (!hand.visible && own.carrying === null) own.path = [];
     if (hand.visible && !Number.isNaN(t)) own.path = [...own.path.filter((m) => t - m.t < 600), { t, x: hand.x, y: hand.y }];
 
@@ -132,7 +135,7 @@ export class World {
     }
 
     if (this.pads.length) {
-      const at = this.comesDown(hand, own, closing, fell, t);
+      const at = this.comesDown(hand, own, closing, t);
       const pad = at && this.padUnder(at);
       if (pad) events.push({ type: 'choose', id: pad.id });
       else if (at && Math.abs(at.x - BUZZER.x) < BUZZER_REACH) events.push({ type: 'press', t });
@@ -161,25 +164,22 @@ export class World {
   }
 
   /** Where this hand presses the table right now, if it does. */
-  private comesDown(hand: HandState, own: (typeof this.hands)[number], closing: boolean, fell: number, t: number): { x: number } | null {
-    if (own.pads !== this.pads) Object.assign(own, { pads: this.pads, padsFrom: t + PAD_WAIT_MS, raised: false, over: null });
-    if (hand.clicks) return hand.slam ?? (closing && hand.y > PAD_ABOVE ? hand : null);
+  private comesDown(hand: HandState, own: (typeof this.hands)[number], closing: boolean, t: number): { x: number } | null {
+    if (own.pads !== this.pads) Object.assign(own, { pads: this.pads, padsFrom: t + PAD_WAIT_MS, dips: [], pushing: null });
+    if (hand.clicks) return hand.slam ?? (closing && hand.y > CLICK_NEAR ? hand : null);
     if (t < own.padsFrom) return null;
-    const over = hand.visible ? (this.padUnder(hand)?.id ?? 'red') : null;
-    if (over !== own.over) Object.assign(own, { over, since: t, counted: false });
-    if (hand.visible && hand.y < PAD_ABOVE) own.raised = true;
-    const swung = own.raised && (hand.slam !== null || (hand.visible ? hand.y > PAD_DOWN : fell > PAD_LOST));
-    if (!hand.visible) own.raised = false;
-    if (!swung && (own.counted || !this.touched(hand, over, t - own.since))) return null;
-    Object.assign(own, { raised: false, counted: true });
-    return hand;
-  }
-
-  private touched(hand: HandState, over: string | null, ms: number) {
-    const low = hand.y > PAD_TOUCH;
-    if (over === null) return false;
-    if (over === 'red') return low && ms >= TOUCH_MS.send && this.pads.some((p) => p.chosen);
-    return ms >= (low ? TOUCH_MS.low : TOUCH_MS.high);
+    const y = hand.knuckles ?? hand.y;
+    if (hand.visible) own.dips = [...own.dips.filter((m) => t - m.t < PUSH_MS), { t, x: hand.x, y }];
+    if (own.pushing !== null && hand.visible) {
+      own.pushing = Math.max(own.pushing, y);
+      const lately = own.dips.filter((m) => t - m.t <= STILL.ms + 20);
+      const still = t - own.dips[0].t >= STILL.ms && lately.every((m) => Math.abs(m.y - y) < STILL.move);
+      if (own.pushing - y > PUSH_UP || still) Object.assign(own, { pushing: null, dips: own.dips.slice(-1) });
+    }
+    const pushed = own.pushing === null && (hand.slam !== null || (hand.y > PAD_NEAR && pushDown(own.dips, hand.visible ? PUSH : PUSH_LOST)));
+    if (!hand.visible) Object.assign(own, { dips: [], pushing: null });
+    else if (pushed) own.pushing = y;
+    return pushed ? hand : null;
   }
 
   /** The coloured button a hand is over, however high. Only the red one, in the middle, lies between them. */
@@ -281,4 +281,10 @@ function nearest<T extends Spot>(spots: T[], to: Spot, within: number): T | null
     if (d < within) [best, within] = [spot, d];
   }
   return best;
+}
+
+/** Whether a way ends in a push down at least this deep. */
+function pushDown(way: Moment[], deep: number) {
+  const end = way.at(-1);
+  return !!end && way.some((m) => end.y - m.y >= deep && Math.abs(end.x - m.x) * STAGE_ASPECT < end.y - m.y);
 }

@@ -46,6 +46,7 @@ export class GestureTracker {
   private changing = 0;
   private smoothX = new OneEuro();
   private smoothY = new OneEuro();
+  private smoothKnuckles = new OneEuro();
   private signs = new SignHolder();
   private poser = new HandPoser();
   private state: HandState = NO_HAND;
@@ -91,6 +92,7 @@ export class GestureTracker {
     if (!this.state.visible) {
       this.smoothX.reset();
       this.smoothY.reset();
+      this.smoothKnuckles.reset();
       this.path = [];
       this.size = 0;
     }
@@ -106,6 +108,7 @@ export class GestureTracker {
     this.state.visible = true;
     this.state.x = this.smoothX.filter(reachX(at.x / aspect), t);
     this.state.y = this.smoothY.filter(reachY(at.y), t);
+    this.state.knuckles = this.smoothKnuckles.filter(reachY((hand.image[5].y + hand.image[17].y) / 2, -1), t);
     this.state.pose = this.poser.update(handPoints(hand, aspect), hand.side);
     this.state.fingers = fingerCurls(hand.world);
     const sign = readSign(hand.image, this.state.fingers, this.size);
@@ -232,4 +235,4 @@ export function palmLength(image: Point[], aspect: number) {
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 const reachX = (x: number) => clamp((x - REACH.x0) / (REACH.x1 - REACH.x0));
-const reachY = (y: number) => clamp((y - REACH.y0) / (REACH.y1 - REACH.y0));
+const reachY = (y: number, least = 0) => Math.max(least, Math.min(1, (y - REACH.y0) / (REACH.y1 - REACH.y0)));

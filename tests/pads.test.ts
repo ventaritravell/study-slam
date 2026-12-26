@@ -10,6 +10,14 @@ const at = (x: number, y: number, o: Partial<HandState> = {}): HandState => ({ .
 const show = (hand: HandState, ms = FRAME, which = 0) => {
   for (const end = t + ms; t < end - 1; ) events.push(...world.update(hand, which, (t += FRAME)));
 };
+/** Moves in a straight line, one picture at a time. */
+const glide = (from: [number, number], to: [number, number], ms: number, wobble = 0) => {
+  const n = Math.round(ms / FRAME);
+  for (let i = 1; i <= n; i++) {
+    const k = i / n;
+    show(at(from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k + wobble * Math.sin(i * 1.7)));
+  }
+};
 const chosen = () => events.filter((e) => e.type === 'choose').map((e) => (e as { id: string }).id);
 const pads = () => [0.12, 0.29, 0.71, 0.88].map((x, i) => ({ id: 'p' + i, x, y: 0.82, number: i + 1 }));
 
@@ -44,38 +52,57 @@ describe('pressing a button on the table', () => {
     show(at(0.29, 0.9), 100);
     expect(chosen()).toEqual(['p1']);
   });
-  it('a low hand that slides onto a button chooses it, without being raised first', () => {
-    show(at(0.5, 0.85), 900);
+  it('passing over the buttons presses none, high or low, fast or slow, shaking a little', () => {
+    for (const y of [0.4, 0.6, 0.75, 0.85])
+      for (const ms of [250, 600, 1500]) {
+        world.pads = pads();
+        show(at(0.02, y), 600);
+        glide([0.02, y], [0.98, y], ms, 0.012);
+        glide([0.98, y], [0.02, y + 0.06], ms, 0.012);
+      }
     expect(events).toEqual([]);
-    show(at(0.4, 0.8));
-    show(at(0.29, 0.8), 250);
+  });
+  it('resting on a button, however long, does not press it', () => {
+    glide([0.5, 0.75], [0.71, 0.75], 300);
+    show(at(0.71, 0.75), 4000);
+    glide([0.71, 0.75], [0.71, 0.8], 2000); // an arm that slowly sinks
+    expect(events).toEqual([]);
+  });
+  it('a small push down on a button presses it, without lifting the hand first', () => {
+    glide([0.5, 0.65], [0.29, 0.65], 400);
+    show(at(0.29, 0.65), 300);
+    glide([0.29, 0.65], [0.29, 0.76], 170);
+    show(at(0.29, 0.76), 1000);
     expect(chosen()).toEqual(['p1']);
-    show(at(0.12, 0.75), 250);
-    expect(chosen()).toEqual(['p1', 'p0']);
   });
-  it('a hand held above a button, or pushed towards the screen there, chooses it after a moment', () => {
-    show(at(0.5, 0.4), 500);
-    show(at(0.71, 0.45), 300);
-    expect(chosen()).toEqual([]);
-    show(at(0.71, 0.45), 350);
+  it('bending only the wrist is enough', () => {
+    show(at(0.71, 0.7, { knuckles: 0.55 }), 500);
+    show(at(0.71, 0.71, { knuckles: 0.6 }));
+    show(at(0.72, 0.72, { knuckles: 0.66 }), 500);
     expect(chosen()).toEqual(['p2']);
-    show(at(0.71, 0.45), 3000);
-    expect(chosen()).toHaveLength(1);
   });
-  it('passing over a button on the way to another does not choose it', () => {
-    show(at(0.5, 0.45), 500);
-    for (let x = 0.5; x > 0.12; x -= 0.03) show(at(x, 0.45));
-    show(at(0.12, 0.45), 700);
+  it('sliding on after a press does not press the next one; another push does', () => {
+    show(at(0.12, 0.6), 600);
+    glide([0.12, 0.6], [0.12, 0.78], 170);
+    glide([0.12, 0.78], [0.29, 0.8], 300);
+    show(at(0.29, 0.8), 300);
     expect(chosen()).toEqual(['p0']);
+    glide([0.29, 0.8], [0.29, 0.68], 200);
+    glide([0.29, 0.68], [0.29, 0.8], 170);
+    expect(chosen()).toEqual(['p0', 'p1']);
   });
-  it('resting low on the red button sends once something is chosen, but never from above it', () => {
-    show(at(0.29, 0.75), 900);
+  it('a push high above the table presses nothing', () => {
+    show(at(0.29, 0.1), 300);
+    glide([0.29, 0.1], [0.29, 0.3], 170);
+    expect(events).toEqual([]);
+  });
+  it('the red button also needs a push', () => {
     world.pads[1].chosen = true;
-    show(at(0.5, 0.45), 2000);
-    expect(events.map((e) => e.type)).toEqual(['choose']);
-    show(at(0.29, 0.75), 300);
-    show(at(0.5, 0.75), 900);
-    expect(events.map((e) => e.type)).toEqual(['choose', 'choose', 'press']);
+    glide([0.29, 0.75], [0.5, 0.75], 300);
+    show(at(0.5, 0.75), 2000);
+    expect(events).toEqual([]);
+    glide([0.5, 0.75], [0.5, 0.87], 170);
+    expect(events.map((e) => e.type)).toEqual(['press']);
   });
   it('a swing so fast that the hand blurs away presses where it fell, and does not buzz', () => {
     show(at(0.88, 0.4), 600);
@@ -88,7 +115,7 @@ describe('pressing a button on the table', () => {
     for (const [x, id] of [[0, 'p0'], [0.2, 'p0'], [0.38, 'p1'], [0.62, 'p2'], [1, 'p3']] as const) {
       world.pads = pads();
       events = [];
-      show(at(0.5, 0.4), 600);
+      show(at(x, 0.5), 600);
       show(at(x, 0.8), 250);
       expect(chosen()).toEqual([id]);
     }
@@ -105,8 +132,7 @@ describe('pressing a button on the table', () => {
     expect(events.map((e) => e.type)).toEqual(['press']);
   });
   it('one swing is one press, even if it slides on to the red button', () => {
-    show(at(0.5, 0.4), 600);
-    show(at(0.29, 0.5));
+    show(at(0.29, 0.5), 600);
     show(at(0.29, 0.7));
     show(at(0.45, 0.8, { slam: { t, x: 0.5 } }));
     show(at(0.5, 0.9), 300);

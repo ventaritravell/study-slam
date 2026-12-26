@@ -36,9 +36,10 @@ export class CameraGuide {
       el.style.top = `${y * 100}%`;
       if (colour) el.style.setProperty('--colour', colour);
     };
+    const over = hands.filter((hand) => hand.visible).map((hand) => world.padUnder(hand)?.id);
     for (const pad of world.pads) {
       const done = found?.has(pad.id);
-      put(`pad${pad.id}`, `pad${pad.chosen ? ' lit' : ''}`, pad, done ? '✓' : String(pad.number), COLOURS[pad.number - 1]);
+      put(`pad${pad.id}`, `pad${pad.chosen ? ' lit' : ''}${over.includes(pad.id) ? ' over' : ''}`, pad, done ? '✓' : String(pad.number), COLOURS[pad.number - 1]);
     }
     if (red) put('red', `red${redLit ? ' lit' : ''}`, BUZZER);
     if (practice) {

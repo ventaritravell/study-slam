@@ -22,7 +22,7 @@ player the first time.
 | | Camera | Mouse and keys |
 |---|---|---|
 | Buzz | Slam your hand down | Space |
-| Answer | Put your hand on a coloured button to choose, then the big red one to send | Click, or keys 1 to 4, then Space |
+| Answer | Push down on a coloured button to choose, then the big red one to send | Click, or keys 1 to 4, then Space |
 | Put in order | Close your fist on a block, open it over a frame | Drag |
 | Pass a block | Bring your hands together and close the other one | |
 | Throw a block | Swing your fist and open it on the way, towards the ring, a frame or your other hand | |

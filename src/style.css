@@ -100,6 +100,7 @@ button:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
 /* See-through buttons over the camera picture. Sizes are shares of its width. */
 .picture i { position: absolute; transform: translate(-50%, -50%); display: grid; place-items: center; font: 400 4.6cqw/1 var(--poster); color: var(--paper); }
 .picture .pad { width: 9.4cqw; height: 9.4cqw; border-radius: 1.8cqw; border: .55cqw solid var(--colour); background: color-mix(in srgb, var(--colour) 32%, transparent); text-shadow: 0 0 .8cqw var(--night); }
+.picture .pad.over { border-color: var(--paper); }
 .picture .pad.lit { background: color-mix(in srgb, var(--colour) 82%, transparent); border-color: var(--paper); color: var(--night); text-shadow: none; }
 .picture .red { width: 12.6cqw; height: 12.6cqw; border-radius: 50%; border: .55cqw solid #ff5a63; background: #e0202c4d; }
 .picture .red.lit { background: #e0202c9c; border-color: var(--paper); }

@@ -25,6 +25,8 @@ export type HandState = {
   visible: boolean;
   x: number;
   y: number;
+  /** Height of the knuckles, like `y`. They come down when the wrist bends, even if the arm stays where it is. */
+  knuckles?: number;
   curl: number;
   grabbing: boolean;
   /** A mouse: it presses things by clicking, not by coming down on them. */
