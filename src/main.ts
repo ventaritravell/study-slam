@@ -27,7 +27,6 @@ const THUMB_MS = 500;
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 $('#ui').innerHTML = `
-  <button class="button quiet lang" data-t="language"></button>
   <section class="welcome">
     <h1><span>Study</span><span>Slam</span></h1>
     <p class="tagline" data-t="tagline"></p>
@@ -54,9 +53,10 @@ $('#ui').innerHTML = `
     <div class="clock" aria-hidden="true"><i></i></div>
   </section>
   <aside class="corner" hidden><span class="hint"></span></aside>
-  <div class="next" hidden>
+  <div class="next">
     <button class="button quiet" id="switch" data-t="useMouse"></button>
     <button class="button quiet" id="dress" data-t="changeCharacter"></button>
+    <button class="button quiet lang" data-t="language"></button>
     <button class="button quiet" id="skip" data-t="skipWarmUp"></button>
     <button class="button quiet" id="leave" data-t="leaveMatch"></button>
     <button class="button quiet" id="test" data-t="startTest"></button>
@@ -133,6 +133,7 @@ function translate() {
   if (screen === 'end') showEnd();
 }
 translate();
+go('welcome');
 const stage = openStage();
 stage.wear(loadCharacter());
 void fontReady();
@@ -155,7 +156,9 @@ $('.lang').onclick = () => {
 };
 
 /** Otherwise keys would keep pressing whichever button was clicked last. */
-const dropFocus = () => (document.activeElement as HTMLElement | null)?.blur();
+function dropFocus() {
+  (document.activeElement as HTMLElement | null)?.blur();
+}
 
 function go(to: Screen) {
   screen = to;
@@ -165,7 +168,10 @@ function go(to: Screen) {
   on('#dress', 'lobby');
   on('.prompt', 'warmUp', 'lobby', 'match', 'handTest');
   on('.scores', 'match');
-  on('.next', 'warmUp', 'lobby', 'match', 'handTest');
+  // A panel that is open carries the language button along with its own buttons.
+  const panels: Partial<Record<Screen, string>> = { character: '.character .actions', end: '#end .actions', tested: '#tested .actions' };
+  if (panels[to]) $(panels[to]).append($('.lang'));
+  else $('#dress').after($('.lang'));
   on('#skip', 'warmUp');
   on('#leave', 'match', 'handTest');
   on('#end', 'end');
@@ -363,7 +369,7 @@ function point(states: HandState[], now: number) {
   for (const state of states) {
     if (!state.visible || state.sign?.name === 'thumbsUp') continue;
     const { x, y } = onPage(state);
-    const button = document.elementFromPoint(x, y)?.closest<HTMLElement>('.character button, #dress') ?? null;
+    const button = document.elementFromPoint(x, y)?.closest<HTMLElement>('.character button, #dress, .next .lang') ?? null;
     // While dressing, the ring always shows where you point, because the drawn hand stands aside.
     if (!button && screen !== 'character') continue;
     if (!over || (button && (!over.button || button === dwell.target))) over = { button, x, y };
