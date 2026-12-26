@@ -38,8 +38,8 @@ The game is in English and Spanish. Before you start, "Change character" lets yo
 `npm test` runs the tests, `npm run check` checks the types, `npm run build` makes the site and `sh scripts/publish.sh` puts it online.
 
 No webcam? **Use my phone as camera** shows a QR code. The phone opens the page, and its video goes straight to the computer
-(`src/phone.ts`, `src/net/phone.ts`), or encrypted through PeerJS's free relay if the network blocks that. The computer still
-finds the hands, so an old phone will do.
+(`src/phone.ts`, `src/net/phone.ts`), so both should be on the same wifi. The computer still finds the hands, so an old phone
+will do.
 
 ## How the hand controls work
 
@@ -65,7 +65,8 @@ plays the ghost, and the questions are in `src/quiz/geography.ts`. Flags come fr
 ## How playing together works
 
 1. **Meeting** (`src/net/peer.ts`): the room code is looked up at PeerJS, a free service that introduces two computers to each
-   other. After that they talk directly. If a network blocks that, PeerJS's free relay passes the messages on.
+   other. After that they talk directly. If a network blocks that, the messages go through free public
+   servers instead (`src/net/relay.ts`, over MQTT), locked with a key made from the room code.
 2. **One referee** (`src/net/room.ts`): the computer that created the room runs the match, keeps the scores and tells the
    others what to show. Someone who drops out can come back with the same code and keeps their score.
 3. **A fair buzz** (`src/net/friendMatch.ts`): each computer times its own player, from the moment the button came on *there*.
@@ -83,7 +84,7 @@ Built with Claude Code (Anthropic), which wrote the code, tests and design docum
 
 Music: "Kid Games Music Comedy Situation Soundtrack Play Arcade" by chakong, chosen by the owner, who also chose the two button sounds.
 
-Three.js (MIT), PeerJS (MIT), qrcode-generator (MIT), MediaPipe Tasks Vision (Apache 2.0), Vite and Vitest (MIT), fonts Bowlby One and Atkinson Hyperlegible Next
+Three.js (MIT), PeerJS (MIT), MQTT.js (MIT), qrcode-generator (MIT), MediaPipe Tasks Vision (Apache 2.0), Vite and Vitest (MIT), fonts Bowlby One and Atkinson Hyperlegible Next
 (SIL Open Font License).
 
 ## Rights

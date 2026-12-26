@@ -1,12 +1,19 @@
 import type { DataConnection, Peer } from 'peerjs';
 import type { Key } from '../i18n';
+import { dial, listen } from './relay';
 import type { Link } from './room';
+import { firstWay, type Way } from './ways';
 
 /** No letters or numbers that look alike, because codes get read out loud. */
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const CODE_LENGTH = 6;
 const PREFIX = 'study-slam-';
 const WAIT_MS = 20000;
+/** Most direct lines are there within a second or two. */
+const HEAD_START_MS = 4000;
+const ROUND_WAIT_MS = 14000;
+/** These tell a computer its own address on the internet, so that others can reach it. */
+const FINDERS = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] };
 
 export const tidyCode = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH);
 export const newCode = () =>
@@ -20,12 +27,12 @@ export class RoomError extends Error {
 }
 
 /**
- * PeerJS introduces two computers to each other by room code. From then on the game talks directly between them.
- * Its free relay helps when a network blocks that.
+ * PeerJS introduces two computers to each other by room code. From then on they talk directly.
+ * Some networks block that. A room then goes round by the public servers in relay.ts.
  */
 export async function meet(id?: string): Promise<Peer> {
   const { Peer } = await import('peerjs');
-  const peer = id ? new Peer(id, { debug: 0 }) : new Peer({ debug: 0 });
+  const peer = id ? new Peer(id, { debug: 0, config: FINDERS }) : new Peer({ debug: 0, config: FINDERS });
   await within(new Promise<void>((done, fail) => {
     peer.once('open', () => done());
     peer.once('error', fail);
@@ -47,14 +54,25 @@ export async function openRoom(arrive: (link: Link) => void): Promise<{ code: st
       const peer = await meet(PREFIX + code);
       peer.on('connection', (line) => line.on('open', () => arrive(linkOver(line))));
       stay(peer);
-      return { code, close: () => peer.destroy() };
+      const round = listen(code, arrive);
+      round.catch((error) => console.warn('Room, way round:', error));
+      return { code, close: () => (peer.destroy(), void round.then((r) => r.close(), () => {})) };
     } catch (error) {
       if ((error as { type?: string }).type !== 'unavailable-id' || tries > 3) throw new RoomError('noConnection');
     }
   }
 }
 
-export async function joinRoom(code: string): Promise<{ link: Link; close(): void }> {
+/** Goes into a room, directly if the networks allow it and round by a public server if not. */
+export function joinRoom(code: string) {
+  let why: Key | undefined;
+  const direct = joinDirectly(code);
+  direct.catch((error: RoomError) => (why = error.why));
+  // A code nobody knows is most likely mistyped, so that is not worth a long wait.
+  return firstWay(direct, () => dial(code, why === 'noRoom' ? ROUND_WAIT_MS / 2 : ROUND_WAIT_MS), HEAD_START_MS);
+}
+
+async function joinDirectly(code: string): Promise<Way> {
   try {
     const peer = await meet();
     const line = peer.connect(PREFIX + code, { reliable: true });
