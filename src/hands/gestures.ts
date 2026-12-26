@@ -1,5 +1,6 @@
+import { SignHolder, fingerCurls, readSign } from './signs';
 import { OneEuro } from './smoothing';
-import type { Hand, HandFrame, HandState, Point, Slam } from './types';
+import { NO_HAND, type Hand, type HandFrame, type HandState, type Point, type Slam } from './types';
 
 // All distances below are in "hands" (wrist to middle knuckle), so sitting near or far changes nothing.
 const SLAM_DROP = 1; // a slam falls at least this far...
@@ -12,6 +13,8 @@ const REARM_MS = 250;
 
 const GRAB_CURL = 0.7;
 const RELEASE_CURL = 0.45;
+const POINTING = 0.3; // with the index finger straighter than this it is a sign, not a fist
+const SIGN_SPEED = 3; // hands per second; signs are made with a hand that is roughly still
 const CONFIRM_FRAMES = 2;
 
 const LOST_MS = 300;
@@ -25,12 +28,6 @@ const REACH = { x0: 0.2, x1: 0.8, y0: 0.2, y1: 0.8 };
 
 const WRIST = 0;
 const MIDDLE_KNUCKLE = 9;
-const FINGERS = [
-  [5, 8],
-  [9, 12],
-  [13, 16],
-  [17, 20],
-];
 
 type Sample = { t: number; x: number; y: number }; // y in picture heights, x corrected to match
 
@@ -45,7 +42,8 @@ export class GestureTracker {
   private changing = 0;
   private smoothX = new OneEuro();
   private smoothY = new OneEuro();
-  private state: HandState = { visible: false, x: 0.5, y: 0.5, curl: 0, grabbing: false, slam: null };
+  private signs = new SignHolder();
+  private state: HandState = NO_HAND;
 
   update(frame: HandFrame): HandState {
     const hand = this.choose(frame);
@@ -103,13 +101,23 @@ export class GestureTracker {
     this.state.visible = true;
     this.state.x = this.smoothX.filter(reachX(at.x / aspect), t);
     this.state.y = this.smoothY.filter(reachY(at.y), t);
-    this.grab(curl(hand.world));
+    this.state.fingers = fingerCurls(hand.world);
+    this.grab(this.state.fingers);
+    this.state.sign = this.signs.update(this.steady() ? readSign(hand.image, this.state.fingers, this.size) : null, t);
     this.state.slam = this.swing(at, aspect);
   }
 
-  private grab(amount: number) {
+  /** Slower than a wave, measured over the last pictures. */
+  private steady() {
+    const few = this.path.slice(-4);
+    const [a, b] = [few[0], few[few.length - 1]];
+    return Math.hypot(b.x - a.x, b.y - a.y) / this.size <= (SIGN_SPEED * (b.t - a.t)) / 1000 + 0.05;
+  }
+
+  private grab([, index, middle, ring, little]: number[]) {
+    const amount = (index + middle + ring + little) / 4;
     this.state.curl = amount;
-    const wants = this.state.grabbing ? amount > RELEASE_CURL : amount > GRAB_CURL;
+    const wants = index > POINTING && amount > (this.state.grabbing ? RELEASE_CURL : GRAB_CURL);
     this.changing = wants === this.state.grabbing ? 0 : this.changing + 1;
     if (this.changing >= CONFIRM_FRAMES) {
       this.state.grabbing = wants;
@@ -155,6 +163,8 @@ export class GestureTracker {
       this.state.visible = false;
       this.path = [];
       this.state.grabbing = false;
+      this.state.sign = null;
+      this.signs.reset();
       this.changing = 0;
       this.armed = true;
     }
@@ -193,14 +203,6 @@ function palmLength(image: Point[], aspect: number) {
   const span = (i: number, j: number) => Math.hypot((image[i].x - image[j].x) * aspect, image[i].y - image[j].y);
   // The palm looks short when it tips towards the camera; its width then gives a better answer.
   return Math.max(span(WRIST, MIDDLE_KNUCKLE), 1.2 * span(5, 17), 0.01);
-}
-
-/** 0 for an open hand, 1 for a fist. Fingertips come back towards the wrist when fingers close. */
-function curl(world: Point[]) {
-  const d = (i: number) =>
-    Math.hypot(world[i].x - world[WRIST].x, world[i].y - world[WRIST].y, world[i].z - world[WRIST].z);
-  const ratio = FINGERS.reduce((sum, [knuckle, tip]) => sum + d(tip) / d(knuckle), 0) / FINGERS.length;
-  return clamp((1.85 - ratio) / 0.95);
 }
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v));

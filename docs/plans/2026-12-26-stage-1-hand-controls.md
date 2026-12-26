@@ -116,4 +116,4 @@ type GoNoGoView = { step: 'slams' | 'grabs' | 'calm' | 'done'; round: number; sl
 - [ ] Write failing tests: 20 slam prompts of up to 3 s, 20 block prompts of up to 8 s, 120 s calm part; 18/18/1 passes; 17 slams, 17 grabs or 2 accidents fails
 - [ ] Implement and show progress and results on screen
 - [ ] Run tests, type check and production build; play it with the mouse in a browser. Commit
-- [ ] Owner runs the test with their webcam in normal room light
+- [x] Owner ran the test with their webcam on December 26: "the hand things work"

@@ -15,7 +15,7 @@ function play(slams: number, grabs: number, accidents: number) {
     let slammed = false;
     const v = g.view;
     if (v.step === 'slams' && v.prompting && v.slams < slams) events.push({ type: 'press', t });
-    if (v.step === 'grabs' && v.prompting && v.grabs < grabs) events.push({ type: 'drop', id: 'test', inSlot: true });
+    if (v.step === 'grabs' && v.prompting && v.grabs < grabs) events.push({ type: 'drop', id: 'test', slot: 'ring' });
     if (v.step === 'calm' && v.prompting && accidentsLeft > 0) {
       accidentsLeft--;
       slammed = true;
@@ -62,7 +62,7 @@ it('a slam between prompts counts for nothing, and a missed drop can be retried'
   let t = 10;
   while (!(g.view.step === 'grabs' && g.view.prompting)) g.update((t += 50), [], false);
   const round = g.view.round;
-  g.update((t += 50), [{ type: 'drop', id: 'test', inSlot: false }], false);
+  g.update((t += 50), [{ type: 'drop', id: 'test', slot: null }], false);
   expect(g.view).toMatchObject({ round, prompting: true, grabs: 0 });
 });
 

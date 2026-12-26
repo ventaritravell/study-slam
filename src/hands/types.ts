@@ -7,9 +7,13 @@ export type Hand = { image: Point[]; world: Point[] };
 export type HandFrame = { t: number; aspect: number; hands: Hand[] };
 
 /** When and where a swing happened. `x` uses the same 0..1 reach area as HandState. */
-export type Slam = { t: number; x: number };
+export type Slam = { t: number; x: number; /** For keys, which are stamped late: the real moment. */ pressedAt?: number };
 
 /** `x` and `y` are 0..1 across the area a player can comfortably reach, y down. `curl` is 0 open, 1 fist. */
+export type SignName = 'one' | 'two' | 'three' | 'four' | 'thumbsUp';
+/** A sign and how long it has been held, in ms. */
+export type Sign = { name: SignName; ms: number };
+
 export type HandState = {
   visible: boolean;
   x: number;
@@ -17,4 +21,11 @@ export type HandState = {
   curl: number;
   grabbing: boolean;
   slam: Slam | null;
+  /** How closed each finger is, 0..1: thumb, index, middle, ring, little. */
+  fingers: number[];
+  sign: Sign | null;
+};
+
+export const NO_HAND: HandState = {
+  visible: false, x: 0.5, y: 0.5, curl: 0, grabbing: false, slam: null, fingers: [0, 0, 0, 0, 0], sign: null,
 };

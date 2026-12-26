@@ -17,7 +17,7 @@ Source: https://oecd.org/en/about/news/press-releases/2026/09/pisa-2025-students
 ## What the owner asked for
 
 - An online game that runs in the web browser, opened from a link.
-- The camera follows hand and arm movements.
+- The camera follows hand and arm movements, and detects each finger so players can make signs (added December 26).
 - With your hands you move things and click buttons, including a big red buzzer.
 - You play with friends; it is a 3D learning quiz in the style of a TV buzzer show.
 - Friends vote to pick the quiz.
@@ -70,6 +70,7 @@ Learn three moves on practice objects. This also checks light and distance.
 | Point | Move open hand | 3D glove and arm follow |
 | Grab | Close fist, open to release | Picks up, carries and drops things |
 | Slam | Fast downward hand movement over a button | Presses buttons and the buzzer |
+| Signs | Hold up 1 to 4 fingers, or a thumbs up, for a moment | Picks that answer; thumbs up continues |
 
 Either hand works; two hands can show, one is active at a time. The arm is drawn from the player's shoulder position
 on the stage to the tracked hand; a separate body-tracking model is not used **[proposal]**, for speed.
@@ -82,8 +83,8 @@ if someone in the room has saved questions; if several have, the host's set is u
 
 ### 4. Match: 8 questions [proposal], about 8 minutes
 1. The question shows on the big screen for reading, then answers appear and buzzers light up together.
-2. First to slam gets 8 seconds to answer. Two kinds of question:
-   - **Pick:** grab the right answer block out of 3 or 4 and drop it on your podium.
+2. First to slam gets 8 seconds to answer (15 for sort questions, which need several moves). Two kinds of question:
+   - **Pick:** grab the right answer block out of 3 or 4 and drop it on your podium, or hold up its number with your fingers.
    - **Sort:** put 3 or 4 blocks in the right order (dates, sizes, steps).
 3. Right: +100. Wrong or out of time: no points lost, and the others get one steal attempt
    between them: the fastest buzz answers for +50. If the steal also fails, the question ends.
