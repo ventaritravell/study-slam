@@ -10,6 +10,11 @@ const SIGN_KEYS: Record<string, SignName> = {
   Enter: 'thumbsUp',
 };
 
+/** What the hand on screen does for each sign: thumb, index, middle, ring, little. */
+const SHAPES: Record<SignName, number[]> = {
+  one: [1, 0, 1, 1, 1], two: [1, 0, 0, 1, 1], three: [1, 0, 0, 0, 1], four: [1, 0, 0, 0, 0], thumbsUp: [0, 1, 1, 1, 1],
+};
+
 /** Mouse and keyboard in place of a hand: hold the button to grab, Space to slam, 1 to 4 and Enter for signs. */
 export class MouseInput {
   private x = 0.5;
@@ -17,6 +22,7 @@ export class MouseInput {
   private grabbing = false;
   private slam: Slam | null = null;
   private sign: SignName | null = null;
+  private shown: { name: SignName; until: number } | null = null;
   private listeners = new AbortController();
 
   constructor(target: EventTarget, toStage: (clientX: number, clientY: number) => { x: number; y: number }) {
@@ -38,7 +44,10 @@ export class MouseInput {
       if (sign === 'thumbsUp' && onButton) return; // Enter still works buttons for people who use the keyboard
       e.preventDefault(); // Space would also press a focused button
       if (e.repeat) return;
-      if (sign) this.sign = sign;
+      if (sign) {
+        this.sign = sign;
+        this.shown = { name: sign, until: performance.now() + 700 };
+      }
       else this.slam = { t: performance.now() + KEY_DELAY_MS, x: BUZZER.x, pressedAt: performance.now() };
     });
   }
@@ -48,9 +57,10 @@ export class MouseInput {
     const { x, y, grabbing, slam, sign } = this;
     this.slam = this.sign = null;
     const curl = grabbing ? 1 : 0;
+    const show = !grabbing && this.shown && performance.now() < this.shown.until ? this.shown.name : null;
     return {
       ...NO_HAND, visible: true, x, y, curl, grabbing, slam,
-      fingers: Array(5).fill(curl),
+      fingers: show ? SHAPES[show] : Array(5).fill(curl),
       sign: sign && { name: sign, ms: Infinity },
     };
   }

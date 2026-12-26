@@ -107,3 +107,27 @@ describe('several answer places', () => {
     expect(w.blocks.get('a')).toMatchObject({ x: 0.2, y: 0.4, held: false });
   });
 });
+
+describe('two hands at once', () => {
+  it('each carries its own block, and neither can take the other one', () => {
+    w.placeBlock('b', 0.7, 0.4);
+    const left = hand({ x: 0.2, y: 0.4 });
+    const right = hand({ x: 0.7, y: 0.4 });
+    w.update(left, 0);
+    w.update(right, 1);
+    expect(w.update({ ...left, grabbing: true }, 0)).toEqual([{ type: 'grab', id: 'a' }]);
+    expect(w.update({ ...right, grabbing: true }, 1)).toEqual([{ type: 'grab', id: 'b' }]);
+    w.update({ ...left, x: 0.3, grabbing: true }, 0);
+    expect(w.blocks.get('a')!.x).toBeCloseTo(0.3);
+    expect(w.blocks.get('b')!.x).toBeCloseTo(0.7);
+    expect(w.update({ ...left, x: 0.3 }, 0)).toEqual([{ type: 'drop', id: 'a', slot: null }]);
+    expect(w.blocks.get('b')!.held).toBe(true);
+  });
+  it('a block in one hand cannot be grabbed by the other', () => {
+    w.update(hand({ x: 0.2, y: 0.4 }), 0);
+    w.update(hand({ x: 0.2, y: 0.4, grabbing: true }), 0);
+    const { x, y } = w.blocks.get('a')!;
+    w.update(hand({ x, y }), 1);
+    expect(w.update(hand({ x, y, grabbing: true }), 1)).toEqual([]);
+  });
+});

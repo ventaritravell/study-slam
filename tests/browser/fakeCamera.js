@@ -5,7 +5,9 @@ canvas.width = 640;
 canvas.height = 480;
 const g = canvas.getContext('2d');
 /** `up`: which fingers are straight, from thumb to little finger. */
-export const hand = { x: 320, y: 190, shown: true, up: [1, 1, 1, 1, 1] };
+export const hand = { x: 320, y: 190, shown: true, up: [1, 1, 1, 1, 1], turn: 0 };
+/** The other hand, drawn as its mirror image. */
+export const other = { x: 480, y: 220, shown: false, up: [1, 1, 1, 1, 1], turn: 0 };
 export let stream;
 
 function line(width, ...points) {
@@ -18,10 +20,15 @@ function paint() {
   requestAnimationFrame(paint);
   g.fillStyle = '#8d9aa5';
   g.fillRect(0, 0, 640, 480);
+  draw(hand, 1);
+  draw(other, -1);
+}
+function draw(hand, side) {
   if (!hand.shown) return;
   g.save();
   g.translate(hand.x, hand.y);
-  g.scale(0.75, 0.75);
+  g.rotate(hand.turn);
+  g.scale(0.7 * side, 0.7);
   const skin = g.createLinearGradient(-80, 0, 80, 0);
   skin.addColorStop(0, '#d9a07c');
   skin.addColorStop(0.5, '#efbd9a');
@@ -58,8 +65,9 @@ function paint() {
 paint();
 navigator.mediaDevices.getUserMedia = async () => (stream = canvas.captureStream(30));
 
+const thisHand = hand;
 /** Moves the hand to a height, starting and stopping smoothly like an arm. */
-export async function glide(to, ms) {
+export async function glide(to, ms, hand = thisHand) {
   const from = hand.y;
   const began = performance.now();
   for (let k = 0; k < 1; ) {

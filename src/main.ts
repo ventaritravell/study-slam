@@ -2,7 +2,7 @@ import '@fontsource/bowlby-one';
 import '@fontsource-variable/atkinson-hyperlegible-next';
 import './style.css';
 import { GoNoGo } from './goNoGo';
-import { GestureTracker } from './hands/gestures';
+import { BothHands, clearestSign } from './hands/both';
 import { NO_HAND, type HandState } from './hands/types';
 import { t, type Key, type Lang } from './i18n';
 import type { CameraInput } from './input/camera';
@@ -78,8 +78,8 @@ let lang: Lang = navigator.language.startsWith('es') ? 'es' : 'en';
 let problem: Key | null = null;
 let starting: CameraInput | 'loading' | null = null;
 const world = new World();
-const tracker = new GestureTracker();
-let hand: HandState = NO_HAND;
+const tracker = new BothHands();
+let hands: HandState[] = [NO_HAND, NO_HAND];
 let camera: CameraInput | null = null;
 let mouse: MouseInput | null = null;
 let scene: MatchScene | null = null;
@@ -236,8 +236,8 @@ function backToWelcome(why: Key) {
   camera = null;
   test = null;
   if (screen === 'end') scene = null;
-  hand = { ...hand, visible: false, grabbing: false, slam: null, sign: null };
-  world.update(hand);
+  hands = hands.map((hand) => ({ ...hand, visible: false, grabbing: false, slam: null, sign: null }));
+  hands.forEach((hand, i) => world.update(hand, i));
   problem = why;
   translate();
   go('welcome');
@@ -248,18 +248,21 @@ let latest = 0;
 const clock = () => Math.max(latest, performance.now() - 200);
 
 /** Runs once per hand picture, so no swing is missed even if drawing is slower. */
-function apply(state: HandState, now: number) {
-  const moved = Math.hypot(state.x - hand.x, state.y - hand.y);
+function apply(states: HandState[], now: number) {
+  const moved = states.reduce((sum, s, i) => sum + (s.visible && hands[i].visible ? Math.hypot(s.x - hands[i].x, s.y - hands[i].y) : 0), 0);
   latest = now;
-  hand = state;
+  hands = states;
   if (screen === 'welcome') return;
-  const events = world.update(state);
-  stage.react(events, state.slam !== null, performance.now());
+  const events = states.flatMap((state, i) => {
+    const mine = world.update(state, i);
+    stage.react(mine, state.slam !== null, performance.now(), i);
+    return mine;
+  });
   const pressed = events.some((e) => e.type === 'press');
-  const { sign } = state;
+  const sign = clearestSign(states);
 
   if (screen === 'warmUp') {
-    if (state.visible) learned.point += moved;
+    learned.point += moved;
     learned.slam ||= pressed;
     learned.sign ||= sign?.name === 'two' && sign.ms >= THUMB_MS;
     if (events.some(dropped)) {
@@ -273,13 +276,13 @@ function apply(state: HandState, now: number) {
   } else if (screen === 'lobby') {
     if (pressed) startMatch();
   } else if (screen === 'match') {
-    scene!.update(state, events, now);
+    scene!.update({ sign }, events, now);
     if (scene!.match.view.phase === 'end') finish(now);
   } else if (screen === 'end') {
     const thumb = sign?.name === 'thumbsUp' && sign.ms >= THUMB_MS && (sign.ms === Infinity || now - sign.ms > endedAt);
     if ((pressed || thumb) && now - endedAt > REMATCH_AFTER_MS) startMatch();
   }
-  test?.update(now, events, state.slam !== null, state.visible);
+  test?.update(now, events, states.some((s) => s.slam), states.some((s) => s.visible));
 }
 const dropped = (e: StageEvent) => e.type === 'drop' && e.slot !== null;
 
@@ -386,16 +389,18 @@ function showTest(run: GoNoGo) {
 function draw() {
   requestAnimationFrame(draw);
   const now = performance.now();
-  if (mouse && !camera) apply(mouse.state(), now);
+  if (mouse && !camera) apply([mouse.state(), NO_HAND], now);
   if (camera) {
-    $('.corner').classList.toggle('lost', !hand.visible);
+    const visible = hands.some((h) => h.visible);
+    const sign = clearestSign(hands);
+    $('.corner').classList.toggle('lost', !visible);
     // Shows which sign the camera sees, so players learn to hold it clearly.
-    const hint = !hand.visible ? t('showHand', lang) : hand.sign && hand.sign.ms > 150 ? t(`sign_${hand.sign.name}`, lang) : '';
+    const hint = !visible ? t('showHand', lang) : sign && sign.ms > 150 ? t(`sign_${sign.name}`, lang) : '';
     write($('.corner .hint'), hint);
     $('.corner .hint').hidden = !hint;
   }
   stage.buzzerUp = screen === 'match' ? scene!.buzzerUp : true;
-  stage.smallGlove = !stage.buzzerUp;
+  stage.smallHands = !stage.buzzerUp;
   stage.buzzerLit =
     screen === 'match' ? scene!.buzzerLit
     : screen === 'handTest' ? test!.view.step === 'slams' && test!.view.prompting
@@ -407,6 +412,6 @@ function draw() {
   }
   if (screen === 'match') showMatch(scene!);
   if (test) showTest(test);
-  stage.render(world, hand, now);
+  stage.render(world, hands, now);
 }
 draw();

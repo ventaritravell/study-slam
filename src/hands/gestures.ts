@@ -1,4 +1,5 @@
 import { SignHolder, fingerCurls, readSign } from './signs';
+import { HandPoser } from './pose';
 import { OneEuro } from './smoothing';
 import { NO_HAND, type Hand, type HandFrame, type HandState, type Point, type Slam } from './types';
 
@@ -17,7 +18,7 @@ const POINTING = 0.3; // with the index finger straighter than this it is a sign
 const SIGN_SPEED = 3; // hands per second; signs are made with a hand that is roughly still
 const CONFIRM_FRAMES = 2;
 
-const LOST_MS = 300;
+export const LOST_MS = 300;
 const MAX_JUMP = 2.5; // a "hand" further away than this between pictures is another hand...
 const MAX_GAP_JUMP = 6; // ...or this far, if ours was out of sight for a while
 const SAME_PLACE = 0.7;
@@ -43,6 +44,7 @@ export class GestureTracker {
   private smoothX = new OneEuro();
   private smoothY = new OneEuro();
   private signs = new SignHolder();
+  private poser = new HandPoser();
   private state: HandState = NO_HAND;
 
   update(frame: HandFrame): HandState {
@@ -101,6 +103,7 @@ export class GestureTracker {
     this.state.visible = true;
     this.state.x = this.smoothX.filter(reachX(at.x / aspect), t);
     this.state.y = this.smoothY.filter(reachY(at.y), t);
+    this.state.pose = this.poser.update(hand.world);
     this.state.fingers = fingerCurls(hand.world);
     this.grab(this.state.fingers);
     this.state.sign = this.signs.update(this.steady() ? readSign(hand.image, this.state.fingers, this.size) : null, t);
@@ -165,6 +168,7 @@ export class GestureTracker {
       this.state.grabbing = false;
       this.state.sign = null;
       this.signs.reset();
+      this.poser.reset();
       this.changing = 0;
       this.armed = true;
     }
@@ -194,12 +198,12 @@ export class GestureTracker {
 
 const highest = (path: Sample[]) => path.reduce((a, b) => (b.y <= a.y ? b : a));
 
-function palm(image: Point[], aspect: number) {
+export function palm(image: Point[], aspect: number) {
   const [a, b, c] = [image[WRIST], image[5], image[17]];
   return { x: ((a.x + b.x + c.x) / 3) * aspect, y: (a.y + b.y + c.y) / 3 };
 }
 
-function palmLength(image: Point[], aspect: number) {
+export function palmLength(image: Point[], aspect: number) {
   const span = (i: number, j: number) => Math.hypot((image[i].x - image[j].x) * aspect, image[i].y - image[j].y);
   // The palm looks short when it tips towards the camera; its width then gives a better answer.
   return Math.max(span(WRIST, MIDDLE_KNUCKLE), 1.2 * span(5, 17), 0.01);

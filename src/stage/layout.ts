@@ -27,8 +27,8 @@ export class World {
   slots: Slot[] = [{ id: 'ring', ...SLOT }];
   /** When locked, blocks cannot be picked up. */
   locked = false;
-  private carrying: string | null = null;
-  private wasGrabbing = false;
+  /** For each hand: the block it carries, and whether it was closed. */
+  private hands = [0, 1].map(() => ({ carrying: null as string | null, wasGrabbing: false }));
 
   placeBlock(id: string, x: number, y: number, look: Look = {}) {
     this.removeBlock(id);
@@ -36,7 +36,7 @@ export class World {
   }
 
   removeBlock(id: string) {
-    if (this.carrying === id) this.carrying = null;
+    for (const h of this.hands) if (h.carrying === id) h.carrying = null;
     this.blocks.delete(id);
   }
 
@@ -49,12 +49,14 @@ export class World {
     return this.slots.map((s) => [...this.blocks].find(([, b]) => b.slot === s.id)?.[0] ?? null);
   }
 
-  update(hand: HandState): StageEvent[] {
+  /** `which`: 0 or 1, for a player's two hands. */
+  update(hand: HandState, which = 0): StageEvent[] {
+    const own = this.hands[which];
     const events: StageEvent[] = [];
-    const closing = hand.grabbing && !this.wasGrabbing;
-    this.wasGrabbing = hand.grabbing;
+    const closing = hand.grabbing && !own.wasGrabbing;
+    own.wasGrabbing = hand.grabbing;
 
-    const id = this.carrying;
+    const id = own.carrying;
     const held = id === null ? undefined : this.blocks.get(id);
     if (id !== null && held) {
       if (hand.visible) this.carry(held, hand);
@@ -63,7 +65,7 @@ export class World {
       const before = slot && [...this.blocks.values()].find((b) => b.slot === slot.id);
       if (before) Object.assign(before, before.home, { slot: null });
       Object.assign(held, slot ? { x: slot.x, y: slot.y } : held.home, { held: false, slot: slot?.id ?? null });
-      this.carrying = null;
+      own.carrying = null;
       events.push({ type: 'drop', id, slot: slot?.id ?? null });
       return events;
     }
@@ -75,7 +77,7 @@ export class World {
     if (closing && hand.visible) {
       const near = this.reachable(hand);
       if (near !== null) {
-        this.carrying = near;
+        own.carrying = near;
         const block = this.blocks.get(near)!;
         Object.assign(block, { held: true, slot: null });
         this.carry(block, hand);
@@ -88,7 +90,7 @@ export class World {
   /** The nearest block close enough to pick up. */
   reachable(hand: Spot): string | null {
     if (this.locked) return null;
-    return nearest([...this.blocks].map(([id, b]) => ({ id, x: b.x, y: b.y })), hand, GRAB_RADIUS)?.id ?? null;
+    return nearest([...this.blocks].filter(([, b]) => !b.held).map(([id, b]) => ({ id, x: b.x, y: b.y })), hand, GRAB_RADIUS)?.id ?? null;
   }
 
   private slotAt(at: Spot) {

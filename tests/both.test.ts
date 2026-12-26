@@ -1,0 +1,71 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { BothHands, clearestSign } from '../src/hands/both';
+import { NO_HAND, type Hand, type HandState } from '../src/hands/types';
+import { FRAME, fakeHand, frame } from './fakeHand';
+
+let both: BothHands;
+let t: number;
+let now: HandState[];
+const step = (...hands: Hand[]) => (now = both.update(frame((t += FRAME), ...hands)));
+const at = (x: number, y = 0.4, o = {}) => fakeHand({ x, y, ...o });
+beforeEach(() => {
+  both = new BothHands();
+  t = 1000;
+});
+const visible = () => now.filter((h) => h.visible).length;
+
+describe('two hands', () => {
+  it('both are followed, whichever order the camera lists them in', () => {
+    for (let i = 0; i < 30; i++) i % 2 ? step(at(0.3), at(0.7)) : step(at(0.7), at(0.3));
+    expect(visible()).toBe(2);
+    const [a, b] = now;
+    for (let i = 0; i < 9; i++) i % 2 ? step(at(0.3), at(0.7)) : step(at(0.7), at(0.3));
+    expect(now[0].x).toBeCloseTo(a.x, 2);
+    expect(now[1].x).toBeCloseTo(b.x, 2);
+    expect(Math.abs(a.x - b.x)).toBeGreaterThan(0.3);
+  });
+  it('one closes while the other stays open', () => {
+    for (let i = 0; i < 10; i++) step(at(0.3), at(0.7, 0.4, { curl: 1 }));
+    expect(now.map((h) => h.grabbing).sort()).toEqual([false, true]);
+  });
+  it('either one can slam while the other rests, and only that one does', () => {
+    for (const side of [0.3, 0.7]) {
+      both = new BothHands();
+      for (let i = 0; i < 15; i++) step(at(side, 0.3), at(1 - side, 0.5));
+      const slams = [0, 0];
+      for (let i = 1; i <= 10; i++) {
+        step(at(side, Math.min(0.65, 0.3 + i * 0.07)), at(1 - side, 0.5)).forEach((h, k) => (slams[k] += h.slam ? 1 : 0));
+      }
+      expect([...slams].sort()).toEqual([0, 1]);
+    }
+  });
+  it('a hand that vanishes does not hand its place to the other', () => {
+    for (let i = 0; i < 15; i++) step(at(0.3), at(0.7));
+    const slot = now.findIndex((h) => h.x < 0.5);
+    const slams = [];
+    for (let i = 0; i < 15; i++) slams.push(...step(at(0.7)).filter((h) => h.slam));
+    expect(now[slot].visible).toBe(false);
+    expect(now[1 - slot].visible).toBe(true);
+    expect(slams).toEqual([]);
+    for (let i = 0; i < 5; i++) step(at(0.7), at(0.3));
+    expect(now[slot].x).toBeLessThan(0.5);
+  });
+  it('the same hand reported twice is one hand', () => {
+    for (let i = 0; i < 10; i++) step(at(0.5), at(0.505, 0.405));
+    expect(visible()).toBe(1);
+  });
+  it('somebody much further away is ignored', () => {
+    for (let i = 0; i < 10; i++) step(at(0.3, 0.4, { size: 0.16 }), at(0.8, 0.4, { size: 0.05 }));
+    expect(visible()).toBe(1);
+  });
+});
+
+describe('the sign that counts', () => {
+  const signing = (name: 'one' | 'two', ms: number, grabbing = false): HandState => ({ ...NO_HAND, visible: true, grabbing, sign: { name, ms } });
+  it('comes from either hand', () => {
+    expect(clearestSign([NO_HAND, signing('two', 400)])).toEqual({ name: 'two', ms: 400 });
+  });
+  it('is none while two hands show different numbers', () => {
+    expect(clearestSign([signing('one', 900), signing('two', 300)])).toBeNull();
+  });
+});

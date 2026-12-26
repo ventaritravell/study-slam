@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><title>Hand poses</title>
+<style>body{margin:0;background:#0a1f3a;overflow:hidden}canvas{width:100vw;height:100vh;display:block}</style><canvas></canvas>
+<script type="module">
+// Draws several poses side by side. For development only; not part of the game.
+import * as THREE from '/node_modules/three/build/three.module.js';
+import { RealHand } from '/src/stage/realHand.ts';
+import { poseFromCurls } from '/src/hands/pose.ts';
+import { NO_HAND } from '/src/hands/types.ts';
+const canvas = document.querySelector('canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setSize(innerWidth, innerHeight, false); renderer.shadowMap.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x14304f);
+const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, .1, 100); camera.position.z = 12.5; camera.position.y = .6;
+const key = new THREE.SpotLight(0xfff1cf, 420, 40, .8, .6); key.position.set(-5, 9, 11); key.castShadow = true;
+const side = new THREE.PointLight(0x43b3af, 160, 30); side.position.set(9, 3, 4);
+scene.add(key, key.target, side, new THREE.HemisphereLight(0x8fc7e8, 0x0a1f3a, 1.1));
+const q = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z)).toArray();
+const poses = [
+  [[0,0,0,0,0], q(0,0,0)], [[1,0,1,1,1], q(0,0,0)], [[1,0,0,1,1], q(-.2,.3,.2)], [[1,1,1,1,1], q(0,0,0)],
+  [[0,1,1,1,1], q(0,1.3,.2)], [[0,0,0,0,0], q(0,Math.PI,0)], [[.5,.5,.4,.3,.3], q(-.9,.2,0)], [[0,0,0,0,0], q(0,0,.9), true],
+];
+const began = performance.now();
+const half = Number(location.hash.slice(1) || 0) * 4;
+const hands = poses.slice(half, half + 4).map(([curls, palm, left], i) => {
+  const hand = new RealHand(1); scene.add(hand.group);
+  return { hand, at: new THREE.Vector3(-5.4 + (i % 4) * 3.6, 1.2, 0), state: { ...NO_HAND, visible: true, pose: { ...poseFromCurls(curls), palm, left: !!left } } };
+});
+window.madeIn = performance.now() - began;
+renderer.setAnimationLoop(() => { for (const { hand, at, state } of hands) hand.draw(state, at, 0, false); renderer.render(scene, camera); });
+</script>

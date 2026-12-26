@@ -1,3 +1,5 @@
+import type { HandPose } from './pose';
+
 export type Point = { x: number; y: number; z: number };
 
 /** 21 landmarks. `image` is mirrored like a mirror, 0..1, y down. `world` is in real-life proportions. */
@@ -9,11 +11,11 @@ export type HandFrame = { t: number; aspect: number; hands: Hand[] };
 /** When and where a swing happened. `x` uses the same 0..1 reach area as HandState. */
 export type Slam = { t: number; x: number; /** For keys, which are stamped late: the real moment. */ pressedAt?: number };
 
-/** `x` and `y` are 0..1 across the area a player can comfortably reach, y down. `curl` is 0 open, 1 fist. */
 export type SignName = 'one' | 'two' | 'three' | 'four' | 'thumbsUp';
 /** A sign and how long it has been held, in ms. Keys need no holding, so theirs is Infinity. */
 export type Sign = { name: SignName; ms: number };
 
+/** `x` and `y` are 0..1 across the area a player can comfortably reach, y down. `curl` is 0 open, 1 fist. */
 export type HandState = {
   visible: boolean;
   x: number;
@@ -24,8 +26,10 @@ export type HandState = {
   /** How closed each finger is, 0..1: thumb, index, middle, ring, little. */
   fingers: number[];
   sign: Sign | null;
+  /** Every joint, to draw the hand exactly as it is held. Null without a camera. */
+  pose: HandPose | null;
 };
 
 export const NO_HAND: HandState = {
-  visible: false, x: 0.5, y: 0.5, curl: 0, grabbing: false, slam: null, fingers: [0, 0, 0, 0, 0], sign: null,
+  visible: false, x: 0.5, y: 0.5, curl: 0, grabbing: false, slam: null, fingers: [0, 0, 0, 0, 0], sign: null, pose: null,
 };

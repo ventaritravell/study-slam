@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { HandState } from '../hands/types';
-import { Glove } from './glove';
 import { labelTexture } from './label';
 import { BUZZER, type Look, type StageEvent, type World } from './layout';
+import { RealHand } from './realHand';
 
 /** Size of the playing area in 3D units. */
 const W = 16;
@@ -25,7 +25,7 @@ export class Stage {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
-  private glove = new Glove();
+  private hands = [new RealHand(1), new RealHand(-1)];
   private buzzer = new THREE.Group();
   private cap: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private buzzerGlow: THREE.Sprite;
@@ -40,8 +40,7 @@ export class Stage {
   private sunk = 0;
   private buzzerHeight: number;
   private backdrop: THREE.ShaderMaterial;
-  private opacity = 0;
-  private slammedAt = -Infinity;
+  private slammedAt = [-Infinity, -Infinity];
   private pressedAt = -Infinity;
   private droppedAt = -Infinity;
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -49,8 +48,8 @@ export class Stage {
   buzzerLit = true;
   /** It sinks into the floor to make room for the answer frames. */
   buzzerUp = true;
-  /** While choosing an answer the glove is smaller, so it hides less. */
-  smallGlove = false;
+  /** While choosing an answer the hands are smaller, so they hide less. */
+  smallHands = false;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -112,39 +111,40 @@ export class Stage {
     side.position.set(9, 3, 4);
     this.scene.add(key, key.target, side, new THREE.HemisphereLight(0x8fc7e8, 0x0a1f3a, 1.1));
 
-    this.scene.add(this.glove.group);
+    this.scene.add(...this.hands.map((h) => h.group));
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
   }
 
-  /** Shows what just happened. */
-  react(events: StageEvent[], slammed: boolean, tMs: number) {
-    if (slammed) this.slammedAt = tMs;
+  /** Shows what a hand, 0 or 1, just did. */
+  react(events: StageEvent[], slammed: boolean, tMs: number, which = 0) {
+    if (slammed) this.slammedAt[which] = tMs;
     for (const e of events) {
       if (e.type === 'press') this.pressedAt = tMs;
       if (e.type === 'drop' && e.slot !== null) this.droppedAt = tMs;
     }
   }
 
-  render(world: World, hand: HandState, tMs: number) {
+  render(world: World, hands: HandState[], tMs: number) {
     const since = (then: number, length: number) => Math.max(0, 1 - (tMs - then) / length);
-    const slam = since(this.slammedAt, 260);
     const press = since(this.pressedAt, 420);
     const drop = since(this.droppedAt, 600);
 
-    this.opacity += ((hand.visible ? 1 : 0) - this.opacity) * 0.15;
-    if (hand.visible && this.opacity > 0.95) this.opacity = 1;
-    const at = place(hand.x, hand.y);
     this.sunk += ((this.buzzerUp ? 0 : 1) - this.sunk) * 0.14;
     this.buzzer.position.y = this.buzzerHeight - this.sunk * 4.5;
     this.buzzer.visible = this.sunk < 0.97;
-    const onButton = Math.abs(at.x - this.buzzer.position.x);
-    if (this.buzzerUp && onButton < 2.6) at.y = Math.max(at.y, this.buzzer.position.y + 1.5 - onButton * 0.3); // rests on it, never inside it
-    if (press > 0.35) at.lerp(new THREE.Vector3(this.buzzer.position.x, this.buzzer.position.y + 1.25, 0.6), Math.min(1, press * 1.6));
-    this.glove.size += ((this.smallGlove ? 0.68 : 1) - this.glove.size) * 0.15;
-    this.glove.pose(at, hand.fingers, this.opacity, slam);
+    hands.forEach((hand, i) => {
+      const at = place(hand.x, hand.y);
+      const slam = since(this.slammedAt[i], 260);
+      const onButton = Math.abs(at.x - this.buzzer.position.x);
+      if (this.buzzerUp && onButton < 2.6) at.y = Math.max(at.y, this.buzzer.position.y + 1.4 - onButton * 0.3); // rests on it, never inside it
+      if (press > 0.35 && slam > 0) at.lerp(new THREE.Vector3(this.buzzer.position.x, this.buzzer.position.y + 1.15, 0.4), Math.min(1, press * 1.6));
+      // Nearer to the player than the blocks, along the line of sight, so it stays over what it points at.
+      at.lerp(this.camera.position, 0.06);
+      this.hands[i].draw(hand, at, slam, this.smallHands);
+    });
 
-    const over = Math.abs(hand.x - BUZZER.x) < BUZZER.halfWidth && hand.visible;
+    const over = hands.some((hand) => Math.abs(hand.x - BUZZER.x) < BUZZER.halfWidth && hand.visible);
     const pulse = this.calm ? 0.5 : 0.5 + 0.5 * Math.sin(tMs / 260);
     this.cap.position.y = -0.3 - 0.5 * Math.sin(press * Math.PI * 0.5);
     this.cap.material.emissiveIntensity = this.buzzerLit ? 0.35 + 0.25 * pulse + press * 1.2 : 0.03 + press * 0.4;
@@ -153,7 +153,7 @@ export class Stage {
     this.halo.scale.setScalar(1 + (1 - press) * press * 2.2);
 
     this.showSlots(world, pulse, drop);
-    this.showBlocks(world, hand, tMs);
+    this.showBlocks(world, hands, tMs);
     this.backdrop.uniforms.time.value = this.calm ? 0 : tMs / 1000;
     this.backdrop.uniforms.flash.value = press;
     const shake = this.calm ? 0 : press * press * 0.09;
@@ -196,7 +196,7 @@ export class Stage {
     }
   }
 
-  private showBlocks(world: World, hand: HandState, tMs: number) {
+  private showBlocks(world: World, hands: HandState[], tMs: number) {
     for (const [id, { mesh, label }] of this.blocks) {
       if (world.blocks.has(id)) continue;
       this.scene.remove(mesh);
@@ -204,7 +204,7 @@ export class Stage {
       label?.material.dispose();
       this.blocks.delete(id);
     }
-    const near = hand.visible && !hand.grabbing ? world.reachable(hand) : null;
+    const near = hands.filter((h) => h.visible && !h.grabbing).map((h) => world.reachable(h));
     for (const [id, block] of world.blocks) {
       const { look } = block;
       const target = place(block.x, block.y);
@@ -222,12 +222,12 @@ export class Stage {
       const turned = !label && !block.slot;
       mesh.rotation.y += ((turned ? 0.5 : 0) - mesh.rotation.y) * 0.1;
       mesh.rotation.x += ((turned ? 0.35 : 0) - mesh.rotation.x) * 0.1;
-      const size = (id === near ? 1.1 : look.tone === 'wrong' ? 0.86 : 1) + (look.charge ?? 0) * 0.16;
+      const size = (near.includes(id) ? 1.1 : look.tone === 'wrong' ? 0.86 : 1) + (look.charge ?? 0) * 0.16;
       mesh.scale.setScalar(mesh.scale.x + (size - mesh.scale.x) * 0.2);
       const color = TONES[look.tone ?? 'plain'];
       mesh.material.color.lerp(color, 0.2);
       mesh.material.emissive.lerp(color, 0.2);
-      mesh.material.emissiveIntensity = (id === near ? 0.4 : look.tone === 'right' ? 0.45 : 0.12) + (look.charge ?? 0) * 0.4;
+      mesh.material.emissiveIntensity = (near.includes(id) ? 0.4 : look.tone === 'right' ? 0.45 : 0.12) + (look.charge ?? 0) * 0.4;
     }
   }
 

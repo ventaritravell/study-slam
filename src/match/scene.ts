@@ -1,4 +1,4 @@
-import type { HandState, SignName } from '../hands/types';
+import type { HandState, Sign, SignName } from '../hands/types';
 import { t as say, type Key, type Lang } from '../i18n';
 import type { Round, Shown } from '../quiz/types';
 import type { Look, StageEvent, World } from '../stage/layout';
@@ -47,7 +47,8 @@ export class MatchScene {
     this.arrange();
   }
 
-  update(hand: HandState, events: StageEvent[], t: number) {
+  /** `sign` is the sign the player is making with a hand that holds nothing. */
+  update({ sign }: Pick<HandState, 'sign'>, events: StageEvent[], t: number) {
     // A hidden page stops sending pictures. The match waits for the player to come back.
     if (t - this.last > 500) this.paused += t - this.last;
     this.last = t;
@@ -60,8 +61,8 @@ export class MatchScene {
         match.answer(ME, [optionOf(e.id)], now);
       }
     }
-    if (this.myTurn) this.signs(hand);
-    else if (hand.sign?.name === 'thumbsUp' && this.heldHere(hand.sign.ms) && hand.sign.ms >= THUMB_HOLD_MS) match.skip(ME, now);
+    if (this.myTurn) this.signs(sign);
+    else if (sign?.name === 'thumbsUp' && this.heldHere(sign.ms) && sign.ms >= THUMB_HOLD_MS) match.skip(ME, now);
     if (this.myTurn && match.view.task!.kind === 'sort') this.checkOrder();
 
     this.ghost.update(match, now);
@@ -84,10 +85,10 @@ export class MatchScene {
     return ms === Infinity || this.now - ms >= this.match.view.openedAt;
   }
 
-  private signs({ sign, grabbing }: HandState) {
+  private signs(sign: Sign | null) {
     const { task } = this.match.view;
     if (task!.kind !== 'pick') return;
-    const number = sign && !grabbing && this.heldHere(sign.ms) ? FINGERS[sign.name] : undefined;
+    const number = sign && this.heldHere(sign.ms) ? FINGERS[sign.name] : undefined;
     const option = number ? task!.options[number - 1] : undefined;
     for (const [id, block] of this.world.blocks) {
       block.look.charge = option && optionOf(id) === option.id ? Math.min(1, sign!.ms / SIGN_HOLD_MS) : 0;
