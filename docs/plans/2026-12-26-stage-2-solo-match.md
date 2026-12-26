@@ -35,18 +35,24 @@
 5. Saved ghost data that is missing, old or damaged never stops a match.
 
 ### Task 0: Finger signs (asked for by the owner on December 26)
-**Files:** `src/hands/signs.ts`, `src/hands/gestures.ts`, `src/stage/glove.ts`; test `tests/signs.test.ts`
-- [ ] Each finger tracked on its own; the glove copies them. Signs: 1, 2, 3, 4 fingers and thumbs up, held for a moment. Pointing with one finger must not count as a fist
+**Files:** `src/hands/signs.ts`, `src/hands/gestures.ts`, `src/stage/realHand.ts` (was `glove.ts`); test `tests/signs.test.ts`
+- [x] Each finger tracked on its own; the glove copies them. Signs: 1, 2, 3, 4 fingers and thumbs up, held for a moment. Pointing with one finger must not count as a fist
+
+### Task 0b: Hands that move like yours (asked for by the owner on December 26)
+**Files:** `src/hands/pose.ts`, `src/hands/both.ts`, `src/stage/handShape.ts`, `src/stage/realHand.ts`, `src/character.ts`, `src/characterPanel.ts`, `src/input/dwell.ts`; tests of the same names
+- [x] Every finger joint and the wrist follow the camera. Both hands and arms, each on its own
+- [x] Cartoon hand after the owner's two pictures, with a glove and without
+- [x] Choose your character: hand, colour, clothes, object. Picked by holding a hand over a button; remembered on this computer
 
 ### Task 1: Rules
 **Files:** `src/match/match.ts`, `src/match/ghost.ts`, `src/quiz/types.ts`, `src/quiz/prepare.ts`; tests `tests/match.test.ts`, `tests/ghost.test.ts`
-- [ ] Failing tests, implement, pass, commit
+- [x] Failing tests, implement, pass, commit
 
 ### Task 2: Maths questions
 **Files:** `src/quiz/maths.ts`; test `tests/quiz.test.ts` (works out every answer independently)
-- [ ] 12 pick and 4 sort questions with explanation and follow-up, both languages
+- [x] 12 pick and 4 sort questions with explanation and follow-up, both languages
 
 ### Task 3: Blocks, answer places and match screen
 **Files:** `src/stage/layout.ts`, `src/stage/stage.ts`, `src/match/scene.ts`, `src/main.ts`, `src/style.css`, `src/i18n.ts`; test `tests/layout.test.ts`
-- [ ] Labelled blocks, several answer places, swapping, screen, end summary
+- [x] Labelled blocks, several answer places, swapping, screen, end summary
 - [ ] Full match in the browser with mouse and with the drawn hand; independent review

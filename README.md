@@ -13,6 +13,20 @@ npm run dev
 
 Open http://localhost:5190 in Chrome or Edge.
 
+## Play
+
+Choose your character, warm up, then play eight maths questions against a ghost: your own earlier times, or a made-up
+player the first time.
+
+| | Camera | Mouse and keys |
+|---|---|---|
+| Buzz | Slam your hand down | Space |
+| Answer | Hold up 1 to 4 fingers, or carry the block into the frame | Keys 1 to 4, or drag |
+| Go on | Thumbs up | Enter |
+| Pick clothes and objects | Hold your hand over a button | Click |
+
+The game is in English and Spanish.
+
 `npm test` runs the tests, `npm run check` checks the types, `npm run build` makes the site.
 
 ## How the hand controls work
@@ -20,13 +34,24 @@ Open http://localhost:5190 in Chrome or Edge.
 1. **Seeing the hand** (`src/input/camera.ts`): Google's MediaPipe finds 21 points on your hand in each webcam picture. This
    happens on your computer; no picture is sent anywhere. The model itself is downloaded from Google when you start.
    The library would also report usage statistics to Google; a rule in `index.html` blocks that.
-2. **Understanding it** (`src/hands/gestures.ts`): the 21 points become three moves. Point follows the palm. Grab checks how
+2. **Understanding it** (`src/hands/gestures.ts`): the 21 points become moves. Point follows the palm. Grab checks how
    close the fingertips are to the wrist. Slam checks for a drop of one hand length within 0.2 seconds, fast enough
    that lowering a tired arm does not count. Distances are measured
    in hand lengths, so sitting nearer or further away makes no difference.
-3. **The rules** (`src/stage/layout.ts`): what a move does, such as pressing the buzzer or carrying a block.
-4. **Drawing it** (`src/stage/stage.ts`, `glove.ts`): the 3D stage, made with Three.js.
-5. **The hand test** (`src/goNoGo.ts`): 20 slams, 20 blocks and two calm minutes, to check that the controls are reliable.
+3. **Signs** (`src/hands/signs.ts`): which fingers are straight tells a sign, and it counts once it is held for a moment.
+4. **Both hands** (`src/hands/both.ts`): each hand is followed on its own, so either one can slam, carry or sign.
+5. **Copying the hand** (`src/hands/pose.ts`): the angle of every finger joint, the thumb and the wrist.
+6. **Drawing it** (`src/stage/`): the 3D stage, made with Three.js. The hand (`handShape.ts`, `realHand.ts`) is sculpted by
+   the program: rounded shapes melted together, with 17 bones inside. The camera sees no elbow, so the forearm is a guess.
+
+## How a match works
+
+`src/match/match.ts` holds the rules and knows nothing about cameras or pictures. `scene.ts` joins it to the stage, `ghost.ts`
+plays the ghost, and the questions are in `src/quiz/maths.ts`.
+
+## Checking it
+
+`npm test` includes measurements taken from photos of real hands (`tests/realHands.ts`). The **hand test** (`src/goNoGo.ts`, open the page with `?handtest`): 20 slams, 20 blocks and two calm minutes, to check that the controls are reliable.
 
 ## Credits and AI use
 
