@@ -42,3 +42,15 @@ it('Space does not also press a focused button', () => {
   target.dispatchEvent(e);
   expect(e.defaultPrevented).toBe(true);
 });
+it('number keys make finger signs once, and Enter a thumbs up', () => {
+  send('keydown', { code: 'Digit3' });
+  expect(mouse.state().sign).toEqual({ name: 'three', ms: Infinity });
+  expect(mouse.state().sign).toBeNull();
+  send('keydown', { code: 'Enter' });
+  expect(mouse.state().sign?.name).toBe('thumbsUp');
+});
+it('a key slam remembers when the key really went down', () => {
+  send('keydown', { code: 'Space' });
+  const { slam } = mouse.state();
+  expect(slam!.t - slam!.pressedAt!).toBeCloseTo(KEY_DELAY_MS, 0);
+});

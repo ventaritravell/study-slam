@@ -1,15 +1,22 @@
-import type { HandState, Slam } from '../hands/types';
+import { NO_HAND, type HandState, type SignName, type Slam } from '../hands/types';
 import { BUZZER } from '../stage/layout';
 
 /** A key is quicker than swinging a hand, so key buzzes are stamped later. Tuned with the owner in stage 1. */
 export const KEY_DELAY_MS = 250;
 
-/** Mouse and keyboard in place of a hand: move, hold the button to grab, Space to slam the buzzer. */
+const SIGN_KEYS: Record<string, SignName> = {
+  Digit1: 'one', Digit2: 'two', Digit3: 'three', Digit4: 'four',
+  Numpad1: 'one', Numpad2: 'two', Numpad3: 'three', Numpad4: 'four',
+  Enter: 'thumbsUp',
+};
+
+/** Mouse and keyboard in place of a hand: hold the button to grab, Space to slam, 1 to 4 and Enter for signs. */
 export class MouseInput {
   private x = 0.5;
   private y = 0.4;
   private grabbing = false;
   private slam: Slam | null = null;
+  private sign: SignName | null = null;
   private listeners = new AbortController();
 
   constructor(target: EventTarget, toStage: (clientX: number, clientY: number) => { x: number; y: number }) {
@@ -25,18 +32,27 @@ export class MouseInput {
     on('pointerup', () => (this.grabbing = false));
     on('pointercancel', () => (this.grabbing = false));
     on<KeyboardEvent>('keydown', (e) => {
-      if (e.code !== 'Space') return;
+      const sign = SIGN_KEYS[e.code];
+      const onButton = (e.target as Element | null)?.tagName === 'BUTTON';
+      if (e.code !== 'Space' && !sign) return;
+      if (sign === 'thumbsUp' && onButton) return; // Enter still works buttons for people who use the keyboard
       e.preventDefault(); // Space would also press a focused button
       if (e.repeat) return;
-      this.slam = { t: performance.now() + KEY_DELAY_MS, x: BUZZER.x };
+      if (sign) this.sign = sign;
+      else this.slam = { t: performance.now() + KEY_DELAY_MS, x: BUZZER.x, pressedAt: performance.now() };
     });
   }
 
-  /** The current state. A slam is handed over once. */
+  /** The current state. A slam or sign is handed over once. */
   state(): HandState {
-    const { x, y, grabbing, slam } = this;
-    this.slam = null;
-    return { visible: true, x, y, curl: grabbing ? 1 : 0, grabbing, slam };
+    const { x, y, grabbing, slam, sign } = this;
+    this.slam = this.sign = null;
+    const curl = grabbing ? 1 : 0;
+    return {
+      ...NO_HAND, visible: true, x, y, curl, grabbing, slam,
+      fingers: Array(5).fill(curl),
+      sign: sign && { name: sign, ms: Infinity },
+    };
   }
 
   stop() {

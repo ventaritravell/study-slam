@@ -14,7 +14,7 @@ export class Glove {
   private cloth = new THREE.MeshStandardMaterial({ map: stripes(), roughness: 0.8, alphaHash: true });
   private cuffMaterial = new THREE.MeshStandardMaterial({ color: TEAL, roughness: 0.5, alphaHash: true });
   private shoulder = new THREE.Vector3(6.4, -6.2, 2.5);
-  private closed = 0;
+  private bent = [0, 0, 0, 0, 0];
 
   constructor() {
     const palm = new THREE.Mesh(new RoundedBoxGeometry(1.25, 1.25, 0.55, 5, 0.26), this.skin);
@@ -52,14 +52,15 @@ export class Glove {
     return joints;
   }
 
-  /** `punch` is 0..1: how far into a slam the glove is. */
-  pose(at: THREE.Vector3, curl: number, opacity: number, punch: number) {
-    this.closed += (curl - this.closed) * 0.4;
+  /** `curls` is thumb, index, middle, ring, little, 0..1. `punch` is 0..1: how far into a slam the glove is. */
+  pose(at: THREE.Vector3, curls: number[], opacity: number, punch: number) {
+    this.bent = this.bent.map((b, i) => b + (curls[i] - b) * 0.4);
     this.fingers.forEach((joints, i) => {
       const thumb = i === 4;
-      joints[0].rotation.x = -this.closed * (thumb ? 0.5 : 1.45);
-      joints[1].rotation.x = -this.closed * (thumb ? 0.7 : 1.7);
-      if (thumb) joints[0].rotation.z = 0.95 - this.closed * 0.9;
+      const closed = this.bent[(i + 1) % 5];
+      joints[0].rotation.x = -closed * (thumb ? 0.5 : 1.45);
+      joints[1].rotation.x = -closed * (thumb ? 0.7 : 1.7);
+      if (thumb) joints[0].rotation.z = 0.95 - closed * 0.9;
     });
     this.hand.position.copy(at);
 

@@ -11,7 +11,7 @@ export type Slam = { t: number; x: number; /** For keys, which are stamped late:
 
 /** `x` and `y` are 0..1 across the area a player can comfortably reach, y down. `curl` is 0 open, 1 fist. */
 export type SignName = 'one' | 'two' | 'three' | 'four' | 'thumbsUp';
-/** A sign and how long it has been held, in ms. */
+/** A sign and how long it has been held, in ms. Keys need no holding, so theirs is Infinity. */
 export type Sign = { name: SignName; ms: number };
 
 export type HandState = {

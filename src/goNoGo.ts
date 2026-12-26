@@ -62,7 +62,7 @@ export class GoNoGo {
       this.reactions.push(press.t - this.promptedAt);
       const sorted = [...this.reactions].sort((a, b) => a - b);
       v.reactionMs = Math.round(sorted[Math.floor(sorted.length / 2)]);
-    } else if (v.step === 'grabs' && events.some((e) => e.type === 'drop' && e.inSlot)) v.grabs++;
+    } else if (v.step === 'grabs' && events.some((e) => e.type === 'drop' && e.slot !== null)) v.grabs++;
     else if (tMs < this.changeAt) return;
     v.round++;
     if (v.round === ROUNDS) {

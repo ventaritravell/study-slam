@@ -2,13 +2,24 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { HandState } from '../hands/types';
 import { Glove } from './glove';
-import { BUZZER, SLOT, type PracticeWorld, type StageEvent } from './layout';
+import { labelTexture } from './label';
+import { BUZZER, type Look, type StageEvent, type World } from './layout';
 
 /** Size of the playing area in 3D units. */
 const W = 16;
 const H = 9;
 const TEAL = 0x43b3af;
+const SAND = 0xebd989;
 const RED = 0xe0202c;
+const TONES = {
+  plain: new THREE.Color(TEAL),
+  dim: new THREE.Color(0x2a7f8c),
+  right: new THREE.Color(SAND),
+  wrong: new THREE.Color(0x23466b),
+};
+
+type Solid = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+type Label = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 
 export class Stage {
   private renderer: THREE.WebGLRenderer;
@@ -19,10 +30,15 @@ export class Stage {
   private cap: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private buzzerGlow: THREE.Sprite;
   private halo: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  private slot: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-  private slotGlow: THREE.Sprite;
-  private blocks = new Map<string, THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>>();
-  private blockShape = new RoundedBoxGeometry(1.6, 1.6, 1.6, 5, 0.24);
+  private slots = new Map<string, { mesh: Solid; glow: THREE.Sprite }>();
+  private blocks = new Map<string, { mesh: Solid; label: Label | null }>();
+  private cube = new RoundedBoxGeometry(1.6, 1.6, 1.6, 5, 0.24);
+  private slab = new RoundedBoxGeometry(2.9, 1.5, 0.55, 5, 0.22);
+  private labelShape = new THREE.PlaneGeometry(2.8, 1.4);
+  private ring = new THREE.TorusGeometry(1.25, 0.14, 16, 64);
+  private frame = frameShape();
+  private sunk = 0;
+  private buzzerHeight: number;
   private backdrop: THREE.ShaderMaterial;
   private opacity = 0;
   private slammedAt = -Infinity;
@@ -31,6 +47,8 @@ export class Stage {
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   /** The buzzer lights up when it wants to be hit. */
   buzzerLit = true;
+  /** It sinks into the floor to make room for the answer frames. */
+  buzzerUp = true;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -77,18 +95,10 @@ export class Stage {
     this.buzzerGlow = glow(0xff4a4a, 8);
     this.buzzerGlow.position.z = -1.6;
     this.buzzer.add(base, this.cap, this.halo, this.buzzerGlow);
-    this.buzzer.position.set(at.x, at.y - 0.35, -0.6);
+    this.buzzerHeight = at.y - 0.35;
+    this.buzzer.position.set(at.x, this.buzzerHeight, -0.6);
     this.buzzer.rotation.x = 0.3;
     this.scene.add(this.buzzer);
-
-    this.slot = new THREE.Mesh(
-      new THREE.TorusGeometry(1.25, 0.14, 16, 64),
-      new THREE.MeshStandardMaterial({ color: 0xebd989, emissive: 0xebd989, emissiveIntensity: 0.5, roughness: 0.4 }),
-    );
-    this.slot.position.copy(place(SLOT.x, SLOT.y)).setZ(-0.8);
-    this.slotGlow = glow(0xebd989, 5.5);
-    this.slotGlow.position.copy(this.slot.position).setZ(-1.6);
-    this.scene.add(this.slot, this.slotGlow);
 
     const key = new THREE.SpotLight(0xfff1cf, 420, 40, 0.62, 0.6);
     key.position.set(-5, 9, 11);
@@ -110,11 +120,11 @@ export class Stage {
     if (slammed) this.slammedAt = tMs;
     for (const e of events) {
       if (e.type === 'press') this.pressedAt = tMs;
-      if (e.type === 'drop' && e.inSlot) this.droppedAt = tMs;
+      if (e.type === 'drop' && e.slot !== null) this.droppedAt = tMs;
     }
   }
 
-  render(world: PracticeWorld, hand: HandState, tMs: number) {
+  render(world: World, hand: HandState, tMs: number) {
     const since = (then: number, length: number) => Math.max(0, 1 - (tMs - then) / length);
     const slam = since(this.slammedAt, 260);
     const press = since(this.pressedAt, 420);
@@ -123,10 +133,13 @@ export class Stage {
     this.opacity += ((hand.visible ? 1 : 0) - this.opacity) * 0.15;
     if (hand.visible && this.opacity > 0.95) this.opacity = 1;
     const at = place(hand.x, hand.y);
+    this.sunk += ((this.buzzerUp ? 0 : 1) - this.sunk) * 0.14;
+    this.buzzer.position.y = this.buzzerHeight - this.sunk * 4.5;
+    this.buzzer.visible = this.sunk < 0.97;
     const onButton = Math.abs(at.x - this.buzzer.position.x);
-    if (onButton < 2.6) at.y = Math.max(at.y, this.buzzer.position.y + 1.5 - onButton * 0.3); // rests on it, never inside it
+    if (this.buzzerUp && onButton < 2.6) at.y = Math.max(at.y, this.buzzer.position.y + 1.5 - onButton * 0.3); // rests on it, never inside it
     if (press > 0.35) at.lerp(new THREE.Vector3(this.buzzer.position.x, this.buzzer.position.y + 1.25, 0.6), Math.min(1, press * 1.6));
-    this.glove.pose(at, hand.curl, this.opacity, slam);
+    this.glove.pose(at, hand.fingers, this.opacity, slam);
 
     const over = Math.abs(hand.x - BUZZER.x) < BUZZER.halfWidth && hand.visible;
     const pulse = this.calm ? 0.5 : 0.5 + 0.5 * Math.sin(tMs / 260);
@@ -136,12 +149,7 @@ export class Stage {
     this.halo.material.opacity = over ? 1 : 0.3;
     this.halo.scale.setScalar(1 + (1 - press) * press * 2.2);
 
-    const carrying = [...world.blocks.values()].some((b) => b.held);
-    this.slot.visible = this.slotGlow.visible = world.blocks.size > 0;
-    this.slot.material.emissiveIntensity = (carrying ? 0.7 + 0.4 * pulse : 0.25) + drop;
-    this.slotGlow.material.opacity = (carrying ? 0.4 : 0.12) + drop * 0.5;
-    this.slot.scale.setScalar(1 + drop * 0.15);
-
+    this.showSlots(world, pulse, drop);
     this.showBlocks(world, hand, tMs);
     this.backdrop.uniforms.time.value = this.calm ? 0 : tMs / 1000;
     this.backdrop.uniforms.flash.value = press;
@@ -151,39 +159,93 @@ export class Stage {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private showBlocks(world: PracticeWorld, hand: HandState, tMs: number) {
-    for (const [id, mesh] of this.blocks) {
+  private showSlots(world: World, pulse: number, drop: number) {
+    const framed = [...world.blocks.values()].some((b) => b.look.label);
+    const carrying = [...world.blocks.values()].some((b) => b.held);
+    const wanted = new Set(world.blocks.size ? world.slots.map((s) => s.id) : []);
+    for (const [id, { mesh, glow }] of this.slots) {
+      if (wanted.has(id)) continue;
+      this.scene.remove(mesh, glow);
+      mesh.material.dispose();
+      glow.material.map?.dispose();
+      glow.material.dispose();
+      this.slots.delete(id);
+    }
+    if (!wanted.size) return;
+    for (const { id, x, y } of world.slots) {
+      let slot = this.slots.get(id);
+      if (!slot) {
+        const mesh: Solid = new THREE.Mesh(
+          framed ? this.frame : this.ring,
+          new THREE.MeshStandardMaterial({ color: SAND, emissive: SAND, roughness: 0.4 }),
+        );
+        slot = { mesh, glow: glow(SAND, 5.5) };
+        mesh.scale.setScalar(0.6);
+        this.scene.add(mesh, slot.glow);
+        this.slots.set(id, slot);
+      }
+      slot.mesh.position.copy(place(x, y)).setZ(-0.8);
+      slot.glow.position.copy(place(x, y)).setZ(-1.6);
+      slot.mesh.material.emissiveIntensity = (carrying ? 0.7 + 0.4 * pulse : 0.25) + drop;
+      slot.glow.material.opacity = (carrying ? 0.4 : 0.12) + drop * 0.5;
+      const size = 1 + drop * 0.08;
+      slot.mesh.scale.setScalar(slot.mesh.scale.x + (size - slot.mesh.scale.x) * 0.2);
+    }
+  }
+
+  private showBlocks(world: World, hand: HandState, tMs: number) {
+    for (const [id, { mesh, label }] of this.blocks) {
       if (world.blocks.has(id)) continue;
       this.scene.remove(mesh);
       mesh.material.dispose();
+      label?.material.dispose();
       this.blocks.delete(id);
     }
     const near = hand.visible && !hand.grabbing ? world.reachable(hand) : null;
     for (const [id, block] of world.blocks) {
-      let mesh = this.blocks.get(id);
+      const { look } = block;
       const target = place(block.x, block.y);
-      if (!mesh) {
-        mesh = new THREE.Mesh(
-          this.blockShape,
-          new THREE.MeshStandardMaterial({ color: TEAL, emissive: TEAL, roughness: 0.35 }),
-        );
-        mesh.castShadow = true;
-        mesh.position.copy(target).setZ(-0.8);
-        mesh.scale.setScalar(0.01);
-        this.scene.add(mesh);
-        this.blocks.set(id, mesh);
+      const { mesh, label } = this.blocks.get(id) ?? this.addBlock(id, look, target);
+      if (label) {
+        const map = labelTexture(look.label!, look.number, look.tone === 'right');
+        if (label.material.map !== map) {
+          label.material.map = map;
+          label.material.needsUpdate = true;
+        }
       }
-      const inSlot = !block.held && block.x === SLOT.x && block.y === SLOT.y;
-      if (!block.held && !inSlot && !this.calm) target.y += Math.sin(tMs / 700 + target.x) * 0.12;
-      target.z = block.held ? 0.1 : -0.8;
-      if (block.held) target.y += 1.05; // sits on the fist, so both stay visible
+      if (!block.held && !block.slot && !this.calm) target.y += Math.sin(tMs / 700 + target.x) * 0.1;
+      target.z = block.held ? 0.1 : -0.8 + (look.charge ?? 0) * 1.2;
       mesh.position.lerp(target, block.held ? 0.6 : 0.18);
-      mesh.rotation.y += ((inSlot ? 0 : 0.5) - mesh.rotation.y) * 0.1;
-      mesh.rotation.x += ((inSlot ? 0 : 0.35) - mesh.rotation.x) * 0.1;
-      const size = id === near ? 1.14 : 1;
+      const turned = !label && !block.slot;
+      mesh.rotation.y += ((turned ? 0.5 : 0) - mesh.rotation.y) * 0.1;
+      mesh.rotation.x += ((turned ? 0.35 : 0) - mesh.rotation.x) * 0.1;
+      const size = (id === near ? 1.1 : look.tone === 'wrong' ? 0.86 : 1) + (look.charge ?? 0) * 0.16;
       mesh.scale.setScalar(mesh.scale.x + (size - mesh.scale.x) * 0.2);
-      mesh.material.emissiveIntensity = id === near ? 0.45 : 0.12;
+      const color = TONES[look.tone ?? 'plain'];
+      mesh.material.color.lerp(color, 0.2);
+      mesh.material.emissive.lerp(color, 0.2);
+      mesh.material.emissiveIntensity = (id === near ? 0.4 : look.tone === 'right' ? 0.45 : 0.12) + (look.charge ?? 0) * 0.4;
     }
+  }
+
+  private addBlock(id: string, look: Look, at: THREE.Vector3) {
+    const mesh: Solid = new THREE.Mesh(
+      look.label ? this.slab : this.cube,
+      new THREE.MeshStandardMaterial({ color: TEAL, emissive: TEAL, roughness: 0.35 }),
+    );
+    mesh.castShadow = true;
+    mesh.position.copy(at).setZ(-0.8);
+    mesh.scale.setScalar(0.01);
+    let label: Label | null = null;
+    if (look.label) {
+      label = new THREE.Mesh(this.labelShape, new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false }));
+      label.position.z = 0.29;
+      mesh.add(label);
+    }
+    this.scene.add(mesh);
+    const made = { mesh, label };
+    this.blocks.set(id, made);
+    return made;
   }
 
   /** Where a point on the page is on the stage, 0..1. */
@@ -215,6 +277,25 @@ export class Stage {
 }
 
 const place = (x: number, y: number) => new THREE.Vector3((x - 0.5) * W, (0.5 - y) * H, 0);
+
+/** An empty picture frame, a little larger than an answer block. */
+function frameShape() {
+  const box = (path: THREE.Path, w: number, h: number, r: number) => {
+    path.moveTo(-w + r, -h);
+    path.lineTo(w - r, -h);
+    path.quadraticCurveTo(w, -h, w, -h + r);
+    path.lineTo(w, h - r);
+    path.quadraticCurveTo(w, h, w - r, h);
+    path.lineTo(-w + r, h);
+    path.quadraticCurveTo(-w, h, -w, h - r);
+    path.lineTo(-w, -h + r);
+    path.quadraticCurveTo(-w, -h, -w + r, -h);
+    return path;
+  };
+  const shape = box(new THREE.Shape(), 1.72, 1.02, 0.34) as THREE.Shape;
+  shape.holes.push(box(new THREE.Path(), 1.54, 0.84, 0.24));
+  return new THREE.ExtrudeGeometry(shape, { depth: 0.16, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 });
+}
 
 function glow(color: number, size: number) {
   const canvas = document.createElement('canvas');

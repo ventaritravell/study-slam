@@ -2,27 +2,37 @@ import type { HandState } from '../hands/types';
 
 /** Everything here is 0..1 across the stage, y down, like HandState. */
 export const BUZZER = { x: 0.5, y: 0.82, halfWidth: 0.16 };
-export const SLOT = { x: 0.82, y: 0.5, radius: 0.12 };
+export const SLOT = { x: 0.82, y: 0.5 };
 export const GRAB_RADIUS = 0.13;
+export const SLOT_RADIUS = 0.13;
+/** A held block sits this far above the fist, so both can be seen. It drops where it is seen. */
+export const HOLD_LIFT = 0.1;
 /** The stage is wider than it is tall, so sideways distances count for more. */
 export const STAGE_ASPECT = 16 / 9;
 
 export type StageEvent =
-  | { type: 'press'; t: number }
+  | { type: 'press'; t: number; pressedAt?: number }
   | { type: 'grab'; id: string }
-  | { type: 'drop'; id: string; inSlot: boolean };
+  | { type: 'drop'; id: string; slot: string | null };
 
-export type Block = { x: number; y: number; home: { x: number; y: number }; held: boolean };
+type Spot = { x: number; y: number };
+export type Block = Spot & { home: Spot; held: boolean; slot: string | null; look: Look };
+export type Slot = Spot & { id: string };
+/** How a block is drawn. Without a label it is a plain cube. */
+export type Look = { label?: string; number?: number; tone?: 'plain' | 'dim' | 'right' | 'wrong'; charge?: number };
 
-/** The rules of the practice stage: what a hand can press, pick up and put down. */
-export class PracticeWorld {
+/** What a hand can press, pick up and put down. Knows nothing about questions. */
+export class World {
   readonly blocks = new Map<string, Block>();
+  slots: Slot[] = [{ id: 'ring', ...SLOT }];
+  /** When locked, blocks cannot be picked up. */
+  locked = false;
   private carrying: string | null = null;
   private wasGrabbing = false;
 
-  placeBlock(id: string, x: number, y: number) {
+  placeBlock(id: string, x: number, y: number, look: Look = {}) {
     this.removeBlock(id);
-    this.blocks.set(id, { x, y, home: { x, y }, held: false });
+    this.blocks.set(id, { x, y, home: { x, y }, held: false, slot: null, look });
   }
 
   removeBlock(id: string) {
@@ -30,52 +40,73 @@ export class PracticeWorld {
     this.blocks.delete(id);
   }
 
+  clear() {
+    for (const id of [...this.blocks.keys()]) this.removeBlock(id);
+  }
+
+  /** The block in each place, in order. */
+  inSlots(): (string | null)[] {
+    return this.slots.map((s) => [...this.blocks].find(([, b]) => b.slot === s.id)?.[0] ?? null);
+  }
+
   update(hand: HandState): StageEvent[] {
     const events: StageEvent[] = [];
     const closing = hand.grabbing && !this.wasGrabbing;
     this.wasGrabbing = hand.grabbing;
 
-    const held = this.carrying === null ? undefined : this.blocks.get(this.carrying);
-    if (held && this.carrying !== null) {
-      if (hand.visible && hand.grabbing) {
-        held.x = hand.x;
-        held.y = hand.y;
-      } else {
-        const inSlot = hand.visible && distance(hand, SLOT) < SLOT.radius;
-        Object.assign(held, inSlot ? { x: SLOT.x, y: SLOT.y } : held.home, { held: false });
-        events.push({ type: 'drop', id: this.carrying, inSlot });
-        this.carrying = null;
-      }
+    const id = this.carrying;
+    const held = id === null ? undefined : this.blocks.get(id);
+    if (id !== null && held) {
+      if (hand.visible) this.carry(held, hand);
+      if (hand.visible && hand.grabbing && !this.locked) return events;
+      const slot = hand.visible && !this.locked ? this.slotAt(held) : null;
+      const before = slot && [...this.blocks.values()].find((b) => b.slot === slot.id);
+      if (before) Object.assign(before, before.home, { slot: null });
+      Object.assign(held, slot ? { x: slot.x, y: slot.y } : held.home, { held: false, slot: slot?.id ?? null });
+      this.carrying = null;
+      events.push({ type: 'drop', id, slot: slot?.id ?? null });
       return events;
     }
 
     if (hand.slam && Math.abs(hand.slam.x - BUZZER.x) < BUZZER.halfWidth) {
-      events.push({ type: 'press', t: hand.slam.t });
+      const { t, pressedAt } = hand.slam;
+      events.push(pressedAt === undefined ? { type: 'press', t } : { type: 'press', t, pressedAt });
     }
     if (closing && hand.visible) {
-      const id = this.reachable(hand);
-      if (id !== null) {
-        this.carrying = id;
-        Object.assign(this.blocks.get(id)!, { held: true, x: hand.x, y: hand.y });
-        events.push({ type: 'grab', id });
+      const near = this.reachable(hand);
+      if (near !== null) {
+        this.carrying = near;
+        const block = this.blocks.get(near)!;
+        Object.assign(block, { held: true, slot: null });
+        this.carry(block, hand);
+        events.push({ type: 'grab', id: near });
       }
     }
     return events;
   }
 
   /** The nearest block close enough to pick up. */
-  reachable(hand: { x: number; y: number }): string | null {
-    let best: string | null = null;
-    let bestDistance = GRAB_RADIUS;
-    for (const [id, block] of this.blocks) {
-      const d = distance(hand, block);
-      if (d < bestDistance) [best, bestDistance] = [id, d];
-    }
-    return best;
+  reachable(hand: Spot): string | null {
+    if (this.locked) return null;
+    return nearest([...this.blocks].map(([id, b]) => ({ id, x: b.x, y: b.y })), hand, GRAB_RADIUS)?.id ?? null;
+  }
+
+  private slotAt(at: Spot) {
+    return nearest(this.slots, at, SLOT_RADIUS);
+  }
+
+  private carry(block: Block, hand: Spot) {
+    block.x = hand.x;
+    block.y = hand.y - HOLD_LIFT;
   }
 }
 
-function distance(a: { x: number; y: number }, b: { x: number; y: number }) {
-  // Halfway between square and true shape: generous sideways, where reaching is harder.
-  return Math.hypot((a.x - b.x) * Math.sqrt(STAGE_ASPECT), a.y - b.y);
+function nearest<T extends Spot>(spots: T[], to: Spot, within: number): T | null {
+  let best: T | null = null;
+  for (const spot of spots) {
+    // Halfway between square and true shape: generous sideways, where reaching is harder.
+    const d = Math.hypot((spot.x - to.x) * Math.sqrt(STAGE_ASPECT), spot.y - to.y);
+    if (d < within) [best, within] = [spot, d];
+  }
+  return best;
 }

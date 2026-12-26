@@ -38,7 +38,7 @@ describe('a question', () => {
   beforeEach(() => begin([A, B]));
 
   it('is read first, then buzzers open, and closes after 15 s without a buzz', () => {
-    expect(m.view).toMatchObject({ phase: 'read', index: 0, total: 2 });
+    expect(m.view).toMatchObject({ phase: 'read', index: 0 });
     until('buzz');
     const opened = t;
     until('reveal');
